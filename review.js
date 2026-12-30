@@ -1,12 +1,15 @@
 // Turns one finished chess.com game into a review: win chances per move, key mistakes, and plain-language reasons.
 import { Chess } from "./vendor/chess.js";
 import { describe, sacrifice, freebie } from "./commentary.js";
+import { addBook } from "./book.js";
 
 const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 export const NAME = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
 const SCAN = "nodes 80000", DEEP = "nodes 800000", CHECK = "nodes 300000", LIGHT = "nodes 200000";
 export const MISTAKE = 10, BLUNDER = 20; // points of winning chances
-export const VERSION = 9;
+export const VERSION = 10;
+// Brings a saved review up to date without running the engine again, or returns null if it has to be redone.
+export const upgrade = r => r.v === VERSION ? r : r.v === 9 ? Object.assign(addBook(r), { v: VERSION }) : null;
 
 const cp = l => l.mate !== undefined ? (l.mate > 0 ? 10000 - l.mate : -10000 - l.mate) : l.cp;
 // Lichess's published curve from engine score to winning chances.
@@ -188,6 +191,7 @@ export async function reviewGame(raw, user, pool, prio, onProgress = () => {}) {
       best: lineOf(fens[i], out.lines[i] || [], 8), reply: lineOf(m.fen, out.lines[i + 1] || [], 8), gap: gaps[i], mistake: k || null, sac,
       last: i ? { to: moves[i - 1].uci.slice(2, 4), captured: h[i - 1].captured ?? null } : null });
   });
+  addBook(out);
   out.lesson = lessonOf(out);
   onProgress(1, out);
   return out;

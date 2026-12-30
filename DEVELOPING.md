@@ -55,3 +55,9 @@ commentary.js  (owner: commentary)
     // text: feedback on the move played. better: why best[0] is a good move, shown when the user presses "Best" (null if they played it).
 
 stats.js  mountGames.set() may now get 100+ games, of which only some are reviewed; also {onMore, hasMore} for a "Show more games" button.
+
+# Book moves (review version 10)
+book.js  lookup(fen) -> undefined (not book) | "" (book, unnamed position) | opening name.  addBook(review) runs last in reviewGame(), needs no engine,
+  and sets grade "book", names[i] (the opening's name so far) and bookEnd (plies until the last book position). Moves that lose 10+ points keep their bad grade.
+openings.js is generated: python tools/openings.py FOLDER_WITH_LICHESS_TSV_FILES
+upgrade(review) in review.js turns saved version 9 reviews into version 10 without re-running the engine.

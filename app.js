@@ -5,7 +5,7 @@ import { mountGames, mountProgress } from "./stats.js";
 import { Pool } from "./engine.js";
 import { avatar, setMood, message, react, MOOD, BUDDY, soundButton } from "./buddy.js";
 import { play } from "./sound.js";
-import { reviewGame, gameInfo, lineOf, VERSION, BLUNDER } from "./review.js";
+import { reviewGame, gameInfo, lineOf, upgrade, VERSION, BLUNDER } from "./review.js";
 import { fetchGames, put, get, reviewsOf, local, Friendly } from "./store.js";
 
 const $ = id => document.getElementById(id), KEEP = 30, MORE = 50, TABS = ["review", "practice", "games", "progress"];
@@ -52,7 +52,10 @@ function toast(text, label, act) {
 async function start(name) {
   const me = ++session; user = name.toLowerCase();
   games = []; reviews = new Map(); jobs = new Map(); failed = new Map(); openUrl = null;
-  for (const r of await reviewsOf(user) || []) if (r.v === VERSION) reviews.set(r.url, r);
+  for (const saved of await reviewsOf(user) || []) {
+    const old = saved.v !== VERSION, r = upgrade(saved); if (!r) continue;
+    reviews.set(r.url, r); if (old) put(`r|${user}|${r.url}`, r);
+  }
   let fresh;
   try { fresh = await fetchGames(user, want); put("g|" + user, fresh); }
   catch (e) {
@@ -122,7 +125,7 @@ async function background(me) {
 const words = g => ({ win: `You beat ${g.opponent}`, loss: `You lost to ${g.opponent}`, draw: `You drew with ${g.opponent}` })[g.result] + (g.how ? ` by ${g.how}` : "");
 const GRADE = {
   brilliant: ["Brilliant", "!!", "is brilliant"], tricky: ["Tricky", "!?", "is a tricky move"],
-  great: ["Great", "!", "is a great move"], best: ["Best", "★", "is the best move"], excellent: ["Excellent", "✓", "is excellent"], good: ["Good", "✓", "is a good move"], forced: ["Forced", "→", "is the only legal move"],
+  book: ["Book", "", "is a book move"], great: ["Great", "!", "is a great move"], best: ["Best", "★", "is the best move"], excellent: ["Excellent", "✓", "is excellent"], good: ["Good", "✓", "is a good move"], forced: ["Forced", "→", "is the only legal move"],
   inaccuracy: ["Inaccuracy", "?!", "is an inaccuracy"], mistake: ["Mistake", "?", "is a mistake"], miss: ["Missed chance", "✕", "misses a chance"], blunder: ["Blunder", "??", "is a blunder"],
 };
 const badge = (g, tag = "span") => el(tag, { className: `cb g-${g}`, textContent: GRADE[g][1], ariaHidden: "true" });
@@ -155,7 +158,7 @@ function summary() {
   const raw = games.find(g => g.url === openUrl); if (!raw) return;
   const g = gameInfo(raw, user), r = report(), s = $("sum"), tip = $("tip");
   $("title").textContent = words(g);
-  $("meta").textContent = [new Date(g.end * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }), g.tc[0].toUpperCase() + g.tc.slice(1), g.opening].join(" · ");
+  $("meta").textContent = [new Date(g.end * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }), g.tc[0].toUpperCase() + g.tc.slice(1), r?.names.at(-1) || g.opening].join(" · ");
   s.replaceChildren(); tip.replaceChildren();
   const end = r?.moves.at(-1);
   board.set({ fen: end ? end.fen : raw.fen, flip: g.color === "b", last: end?.uci ?? null, win: r ? r.win.at(-1) : null });
@@ -165,12 +168,16 @@ function summary() {
   tip.append(message(r.result === "win" ? "happy" : "calm", el("h2", { textContent: r.lesson.title }), el("p", { textContent: r.lesson.body })));
   if (r.moves.length) tip.append(el("div", { className: "row" }, el("button", { className: "primary big", textContent: "Start review", onclick: () => go(1) }),
     ...(r.mistakes.length ? [el("button", { textContent: r.mistakes.length === 1 ? "Retry my mistake" : "Retry my mistakes", onclick: () => openMoment(0) })] : [])));
+  if (r.bookEnd && !r.short) {
+    const m = r.moves[r.bookEnd], no = i => Math.floor(i / 2) + 1;
+    tip.append(el("p", { className: "sub", textContent: `Book moves through move ${no(r.bookEnd - 1)}.` + (m ? ` ${m.color === r.color ? "You" : g.opponent} left the book first, with ${m.san}.` : "") }));
+  }
   const n = (who, ...k) => k.reduce((t, x) => t + (r.counts[who][x] || 0), 0);
   const tr = (cells, cls = "") => el("tr", { className: cls }, ...cells);
   if (!r.short) s.append(el("table", { className: "cmp" },
     el("thead", {}, tr([el("th", { textContent: "" }), el("th", { textContent: "You" }), el("th", { textContent: g.opponent })])),
     el("tbody", {}, tr([el("th", { textContent: "Accuracy (our estimate)" }), el("td", { textContent: r.accuracy ?? "–" }), el("td", { textContent: r.oppAccuracy ?? "–" })], "big"),
-      ...[["brilliant"], ["great"], ["best"], ["good", "excellent", "forced"], ["tricky"], ["inaccuracy"], ["mistake"], ["miss"], ["blunder"]].map(k => tr([el("th", {}, badge(k[0]), GRADE[k[0]][0]), el("td", { textContent: n("me", ...k) }), el("td", { textContent: n("opp", ...k) })])))));
+      ...[["brilliant"], ["great"], ["best"], ["good", "excellent", "forced"], ["book"], ["tricky"], ["inaccuracy"], ["mistake"], ["miss"], ["blunder"]].map(k => tr([el("th", {}, badge(k[0]), GRADE[k[0]][0]), el("td", { textContent: n("me", ...k) }), el("td", { textContent: n("opp", ...k) })])))));
   const q = `Please coach me on this chess game. I was ${r.color === "w" ? "White" : "Black"} and I ${{ win: "won", loss: "lost", draw: "drew" }[r.result]}. Moves: ${pgnText(r)}. Stockfish says my costliest moves were: ${ranked(r).map(m => `${m.no}${m.color === "w" ? "." : "..."} ${m.san} (better was ${m.bestSan})`).join(", ") || "none"}. Explain in plain language what I should learn from it.`;
   s.append(el("div", { className: "row" }, el("a", { className: "btn", textContent: "Ask Claude about this game", target: "_blank", rel: "noopener", href: "https://claude.ai/new?q=" + encodeURIComponent(q) }),
     ...(r.url.startsWith("https://www.chess.com/") ? [el("a", { className: "btn", textContent: "Open on chess.com", target: "_blank", rel: "noopener", href: r.url })] : [])));
@@ -195,7 +202,7 @@ function step(fresh = false) {
   if (best) {
     const at = line[bestAt];
     board.set({ fen: at.fen, flip, last: at.uci, win: r.win[i], arrows: bestAt ? [] : [{ uci: at.uci, kind: "best" }], badge: bestAt ? null : { sq: at.uci.slice(2, 4), grade: "best", sym: GRADE.best[1] } });
-    say("best", `${line[0].san} was the best move`, note.better || "The engine likes this move most here.", null, "happy");
+    say("best", grade === "book" ? `${line[0].san} is the engine's pick` : `${line[0].san} was the best move`, note.better || "The engine likes this move most here.", null, "happy");
   } else {
     board.set({ fen: mv.fen, flip, last: mv.uci, win: r.win[ply], badge: { sq: mv.uci.slice(2, 4), grade, sym: GRADE[grade][1] } });
     say(grade, mv.san.endsWith("#") ? `${mv.san} is checkmate` : `${mv.san} ${GRADE[grade][2]}`, (mv.san.endsWith("#") ? "" : react(grade, mine, i >> 1)) + note.text, r.win[ply], mv.san.endsWith("#") ? (mine ? "wow" : "oops") : mine ? MOOD[grade] : ["blunder", "mistake", "miss"].includes(grade) ? "wow" : "calm");
@@ -205,6 +212,8 @@ function step(fresh = false) {
   $("retry").hidden = !m; $("steps").className = m ? "" : "nr"; $("prev").disabled = ply <= 1; $("next").textContent = ply === r.moves.length ? "Finish" : "Next";
   $("line").hidden = !best;
   $("line").replaceChildren(...(best ? line.map((x, k) => { const b = el("button", { textContent: x.san, onclick: () => { bestAt = k; step(); $("line").children[k].focus({ preventScroll: true }); } }); b.setAttribute("aria-pressed", k === bestAt); return b; }) : []));
+  $("opening").hidden = !r.names[i]; $("opening").lastElementChild.textContent = r.names[i];
+  $("opening").firstElementChild.className = "cb g-book";
   $("skip").disabled = !r.mistakes.some(x => x.ply >= ply);
   graph.set(graphData(r)); moveList(r);
 }
@@ -221,7 +230,7 @@ function moveList(r) {
     const first = r.moves[0]?.color === "b" ? 1 : 0, no = +r.start.split(" ")[5];
     box.replaceChildren(...r.moves.flatMap((m, i) => {
       const b = el("button", { onclick: () => go(i + 1) }, m.san), g = r.grades[i]; b.dataset.i = i + 1;
-      if (["brilliant", "great", "tricky", "inaccuracy", "mistake", "miss", "blunder"].includes(g)) { b.append(el("i", { className: `g-${g}`, textContent: GRADE[g][1], ariaHidden: "true" })); b.ariaLabel = `${m.san}, ${GRADE[g][0]}`; }
+      if (["brilliant", "great", "book", "tricky", "inaccuracy", "mistake", "miss", "blunder"].includes(g)) { b.append(el("i", { className: `g-${g}`, textContent: GRADE[g][1], ariaHidden: "true" })); b.ariaLabel = `${m.san}, ${GRADE[g][0]}`; }
       const head = (i + first) % 2 === 0 || i === 0 ? [el("span", { className: "num", textContent: no + Math.floor((i + first) / 2) })] : [];
       return i === 0 && first ? [...head, el("span", { textContent: "…" }), b] : [...head, b];
     }));

@@ -49,3 +49,4 @@ body{padding-bottom:0}nav{position:sticky;top:0;inset:auto;max-width:1160px;marg
 @media(prefers-reduced-motion:no-preference){.pop .say{animation:pop .18s ease-out}.pop .bud{animation:hop .28s ease-out}
 @keyframes pop{from{opacity:.3;transform:translateX(-5px) scale(.985)}}@keyframes hop{40%{transform:translateY(-5px)}}}
 @media(max-width:480px){.msg{gap:11px}.bud{width:46px}.say{padding:11px 12px}}
+#opening{display:flex;align-items:center;gap:9px;line-height:1.3}

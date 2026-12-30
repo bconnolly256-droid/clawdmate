@@ -34,7 +34,7 @@ export function message(mood, ...kids) {
   return row;
 }
 
-export const MOOD = { brilliant: "wow", great: "wow", best: "happy", excellent: "happy", good: "calm", forced: "calm", tricky: "sly", inaccuracy: "think", mistake: "oops", miss: "oops", blunder: "oops" };
+export const MOOD = { brilliant: "wow", great: "wow", best: "happy", excellent: "happy", good: "calm", book: "happy", forced: "calm", tricky: "sly", inaccuracy: "think", mistake: "oops", miss: "oops", blunder: "oops" };
 // A short reaction before the facts. Quiet moves mostly get none, so it doesn't wear thin.
 const YOU = {
   brilliant: ["Whoa. I had to look twice at that one.", "Okay, that was beautiful."], great: ["Nice find!", "That's the one!"],
