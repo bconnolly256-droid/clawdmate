@@ -30,5 +30,5 @@
 </main>
 <nav id="nav" hidden><a href="#review">Review</a><a href="#practice">Practice</a><a href="#games">Games</a><a href="#progress">Progress</a></nav>
 <script type="module" src="app.js"></script>
-<script>if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js");</script>
+<script>if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 </body></html>
