@@ -1,0 +1,57 @@
+# How the parts fit (plain ES modules, no build step, no new dependencies)
+
+Shared rules
+- Use the tokens and base classes in style.css; put a module's own CSS in its own file (board.css, practice.css, stats.css). Don't edit files you don't own.
+- Layout must work from 340px to 1400px wide, light and dark, touch and keyboard. 44px targets.
+- Names and any text from chess.com go in with textContent or esc(); links only if they start with https://www.chess.com/.
+- Plain words, sentence case, no emoji, no invented facts. The user is a casual player.
+- `Review` and `Mistake` are the objects reviewGame() builds in review.js. Win chances (`win`, `before`, `after`) are 0-100 from the USER's side.
+
+board.js  (owner: board)
+  export class Board {
+    constructor(host)                      // builds inside host: eval bar + 8x8 board + promotion picker
+    set({fen, flip, last, win, arrows, movable, onMove, hint})
+      // flip: true = Black at bottom. last: uci or null. win: 0-100 for the user, or null to hide the bar.
+      // arrows: [{uci, kind:"best"|"bad"}]. movable: true = side to move may move (legal moves from chess.js), else read-only.
+      // onMove(uci): called for a legal move; the board does NOT apply it, the caller calls set() again. hint: a square to outline, e.g. "e2".
+  }
+  export class Graph { constructor(host, onSeek); set({win, marks:[{i, severity:"blunder"|"mistake"}], at, color}) }
+      // win: array (null = not computed yet) indexed by ply (0 = start). Press/drag/arrow keys scrub: onSeek(i).
+
+practice.js  (owner: practice)
+  export class Drill { constructor(board, panelHost, {onSolved(mistake, firstTry), onNext, nextLabel, onPlay(fen)}); open(mistake, {context}); close() }
+      // "find the better move" for ONE mistake. Used by the Review screen and by Practice. context: a line of text such as "Move 14 against bob".
+  export function due(mistakes) / record(mistake, ok) / progress(mistakes)   // spaced repetition, localStorage, keyed by mistake.id
+  export function mountPractice(host, {getReviews, playFrom(fen)}) -> { refresh() }
+
+play.js  (owner: practice)
+  export class PlayOn { constructor(board, panelHost, {rating, onExit}); open(fen); close() }   // play out a position against Stockfish, near the user's level
+
+stats.js  (owner: stats)
+  export function mountGames(host, {onOpen(url)}) -> { set({games, reviews, busyUrl}) }  // games: raw chess.com objects, newest first; reviews: Map url -> Review
+  export function mountProgress(host, {onPractice(kind)}) -> { set({reviews, total}) }   // reviews: array of Review, newest first; total: how many are queued
+
+app.js, index.html, store.js  (owner: main)  -> loading games, review queue, Review screen, navigation
+
+# Guided review (version 3 of the review data)
+(VERSION in review.js is bumped whenever saved reviews must be redone.)
+
+Every move, by both sides, gets a grade and one or two sentences of feedback.
+
+grades (string): "great" | "best" | "excellent" | "good" | "inaccuracy" | "mistake" | "miss" | "blunder" | "forced"
+  great = the only move that kept the position; miss = failed to take a win of material or a mate that was there; forced = only legal move.
+
+Review gains
+  grades[i], notes[i]    // i = index into review.moves
+  lines[i]               // engine's best line from position i (before move i), array of uci, up to 8
+  oppAccuracy, counts:{me:{grade:n}, opp:{grade:n}}
+
+commentary.js  (owner: commentary)
+  export function describe({fen, san, uci, after, mine, color, grade, before, now, best, reply, gap, mistake}) -> {text, better}
+    // fen/after: FEN before/after the move. mine: true if the user played it. color: "w"|"b", the side that moved.
+    // before/now: the USER's winning chances 0-100 before/after. best: lineOf() objects from `fen` (engine's line).
+    // reply: lineOf() objects from `after` (what the engine expects next). gap: points the 2nd best move would have cost the mover, or null.
+    // mistake: the Mistake object for this move if there is one (its `why` is already checked), else null.
+    // text: feedback on the move played. better: why best[0] is a good move, shown when the user presses "Best" (null if they played it).
+
+stats.js  mountGames.set() may now get 100+ games, of which only some are reviewed; also {onMore, hasMore} for a "Show more games" button.

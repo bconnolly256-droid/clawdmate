@@ -1,0 +1,277 @@
+import { Board, Graph } from "./board.js";
+import { Drill, mountPractice, record } from "./practice.js";
+import { PlayOn } from "./play.js";
+import { mountGames, mountProgress } from "./stats.js";
+import { Pool } from "./engine.js";
+import { avatar, setMood, message, react, MOOD, BUDDY, soundButton } from "./buddy.js";
+import { play } from "./sound.js";
+import { reviewGame, gameInfo, lineOf, VERSION, BLUNDER } from "./review.js";
+import { fetchGames, put, get, reviewsOf, local, Friendly } from "./store.js";
+
+const $ = id => document.getElementById(id), KEEP = 30, MORE = 50, TABS = ["review", "practice", "games", "progress"];
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const phone = matchMedia("(pointer:coarse)").matches;
+const pool = new Pool(phone ? 2 : Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 2)));
+
+let user = null, session = 0, games = [], reviews = new Map(), jobs = new Map(), failed = new Map(), openUrl = null, ply = 0, mode = "report", moment = -1, pct = 0;
+
+// On wide screens the tabs sit in the header; on phones they stay at the bottom.
+const wide = matchMedia("(min-width:860px)");
+const placeNav = () => wide.matches ? document.querySelector(".top").insertBefore($("nav"), document.querySelector(".acct")) : document.body.append($("nav"));
+wide.onchange = placeNav; placeNav();
+
+const board = new Board($("board"));
+const graph = new Graph($("graph"), i => seek(i));
+const drill = new Drill(board, $("panel"), { onSolved: (m, first) => record(m, first), onNext: nextMoment, nextLabel: "Next", onPlay: playFrom });
+const playOn = new PlayOn(board, $("panel"), { get rating() { return games[0] ? gameInfo(games[0], user).rating : undefined; }, onExit: browse });
+let want = KEEP, hasMore = true;
+const list = () => games.map(g => reviews.get(g.url)).filter(Boolean);
+const practice = mountPractice($("practice"), { getReviews: list, playFrom: fen => { location.hash = "review"; tab("review"); playFrom(fen); } });
+const gamesView = mountGames($("games"), { onOpen: url => { openGame(url); location.hash = "review"; }, onMore: more });
+const progressView = mountProgress($("progress"), { onPractice: kind => { practice.setKind?.(kind); location.hash = "practice"; } });
+
+/* ---------- navigation ---------- */
+function tab(name = location.hash.slice(1)) {
+  if (!user) return;
+  if (!TABS.includes(name)) name = "review";
+  for (const t of TABS) $(t).hidden = t !== name;
+  document.querySelectorAll("nav a").forEach(a => a.hash === "#" + name ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+  if (name === "practice") practice.refresh();
+  if (name === "review") draw();
+}
+addEventListener("hashchange", () => { tab(); scrollTo(0, 0); });
+
+let toastTimer;
+function toast(text, label, act) {
+  clearTimeout(toastTimer); if (!label) toastTimer = setTimeout(() => $("toast").hidden = true, 6000);
+  const t = $("toast"); t.hidden = false; t.firstElementChild.textContent = text;
+  const b = t.lastElementChild; b.textContent = label || "Dismiss"; b.onclick = () => { t.hidden = true; act?.(); };
+}
+
+/* ---------- loading ---------- */
+async function start(name) {
+  const me = ++session; user = name.toLowerCase();
+  games = []; reviews = new Map(); jobs = new Map(); failed = new Map(); openUrl = null;
+  for (const r of await reviewsOf(user) || []) if (r.v === VERSION) reviews.set(r.url, r);
+  let fresh;
+  try { fresh = await fetchGames(user, want); put("g|" + user, fresh); }
+  catch (e) {
+    fresh = await get("g|" + user);
+    if (!fresh?.length) { user = null; throw e; }
+    toast(e.message + " Showing your saved games.", "Try again", refresh);
+  }
+  if (me !== session) return;
+  if (!fresh.length) { user = null; throw new Friendly("That player has no finished standard games yet."); }
+  games = fresh; hasMore = fresh.length >= want; local.set("chess-coach-user", user);
+  $("welcome").hidden = true; $("nav").hidden = $("who").hidden = false; $("who").textContent = `${name} (change)`;
+  openGame(games[0].url); tab(); lists(); background(me);
+}
+function lists() {
+  gamesView.set({ games, reviews, busyUrl: [...jobs.keys()][0] ?? null, user, onMore: more, hasMore });
+  progressView.set({ reviews: list(), total: Math.max(Math.min(games.length, KEEP), list().length) });
+}
+async function more() {
+  const me = session, target = want + MORE;
+  try {
+    const fresh = await fetchGames(user, target); if (me !== session) return;
+    hasMore = fresh.length >= target; want = target; games = fresh; put("g|" + user, fresh); lists();
+  } catch (e) { toast(e instanceof Friendly ? e.message : "Couldn't load more games."); }
+}
+let checking = false;
+async function refresh() {
+  if (!user || checking || document.hidden) return;
+  checking = true; const me = session;
+  try {
+    const fresh = await fetchGames(user, want);
+    if (me !== session || !fresh.length || fresh[0].url === games[0]?.url) return;
+    const watching = openUrl === games[0]?.url && mode === "report" && !$("review").hidden;
+    games = fresh; put("g|" + user, fresh);
+    const g = gameInfo(games[0], user);
+    if (watching) { openGame(g.url); toast(`New game loaded: ${words(g)}.`); }
+    else toast(`New game: ${words(g)}.`, "Review it", () => { openGame(g.url); location.hash = "review"; });
+    lists(); background(me);
+  } catch (e) { if (!(e instanceof Friendly)) console.error(e); }
+  finally { checking = false; }
+}
+document.addEventListener("visibilitychange", refresh); addEventListener("focus", refresh); setInterval(refresh, 45000);
+
+function review(url) {
+  if (reviews.has(url)) return Promise.resolve(reviews.get(url));
+  if (jobs.has(url)) return jobs.get(url);
+  const raw = games.find(g => g.url === url), me = session, who = user;
+  const prio = () => me !== session ? 99 : url === openUrl ? 0 : 1;
+  const job = reviewGame(raw, who, pool, prio, (p, partial) => { if (url === openUrl && me === session) { pct = p; live(partial); } })
+    .then(r => { put(`r|${who}|${url}`, r); if (me === session) reviews.set(url, r); return r; })
+    .catch(e => { console.error(e); if (me === session) failed.set(url, true); return null; })
+    .finally(() => { if (me !== session) return; jobs.delete(url); lists(); if (!$("practice").hidden) practice.refresh(); if (url === openUrl) { if (mode === "report") draw(); } });
+  jobs.set(url, job); lists();
+  return job;
+}
+let looping = 0;
+async function background(me) {
+  if (looping === me) return; looping = me;
+  for (;;) {
+    const next = games.slice(0, KEEP).find(g => !reviews.has(g.url) && !failed.has(g.url));
+    if (!next || me !== session) break;
+    await review(next.url);
+  }
+  if (looping === me) looping = 0;
+}
+
+/* ---------- review screen ---------- */
+const words = g => ({ win: `You beat ${g.opponent}`, loss: `You lost to ${g.opponent}`, draw: `You drew with ${g.opponent}` })[g.result] + (g.how ? ` by ${g.how}` : "");
+const GRADE = {
+  brilliant: ["Brilliant", "!!", "is brilliant"], tricky: ["Tricky", "!?", "is a tricky move"],
+  great: ["Great", "!", "is a great move"], best: ["Best", "★", "is the best move"], excellent: ["Excellent", "✓", "is excellent"], good: ["Good", "✓", "is a good move"], forced: ["Forced", "→", "is the only legal move"],
+  inaccuracy: ["Inaccuracy", "?!", "is an inaccuracy"], mistake: ["Mistake", "?", "is a mistake"], miss: ["Missed chance", "✕", "misses a chance"], blunder: ["Blunder", "??", "is a blunder"],
+};
+const badge = (g, tag = "span") => el(tag, { className: `cb g-${g}`, textContent: GRADE[g][1], ariaHidden: "true" });
+let partial = null, best = false, bestAt = 0, movesFor = null;
+const report = () => reviews.get(openUrl), current = () => report() || partial;
+const graphData = r => ({ win: r.win, marks: r.mistakes.map(m => ({ i: m.ply + 1, severity: m.drop >= BLUNDER ? "blunder" : "mistake" })), at: ply, color: r.color });
+
+function openGame(url) {
+  leave(); openUrl = url; partial = null; pct = 0; mode = "report"; ply = 0; failed.delete(url);
+  if (!reviews.has(url)) review(url);
+  draw(); scrollTo(0, 0);
+}
+function live(p) { partial = p; if (mode === "report") { const b = $("tip").querySelector(".bar i"); if (b) b.style.width = Math.round(pct * 100) + "%"; graph.set(graphData(p)); } }
+
+// One place decides which parts of the screen show for each mode: report, walk, drill, play.
+function show() {
+  const w = mode === "walk", rep = mode === "report", side = mode === "drill" || mode === "play";
+  document.querySelector(".review").dataset.mode = mode;
+  $("intro").hidden = !rep; $("coach").hidden = !w; $("steps").hidden = !w; $("graph").hidden = side; $("sum").hidden = !rep; $("walk").hidden = !w; $("drill").hidden = !side;
+  if (!w) $("line").hidden = true;
+}
+function draw() {
+  if (!openUrl || $("review").hidden) return;
+  show();
+  if (mode === "report") summary(); else if (mode === "walk") step();
+}
+
+/* the summary you land on */
+function summary() {
+  const raw = games.find(g => g.url === openUrl); if (!raw) return;
+  const g = gameInfo(raw, user), r = report(), s = $("sum"), tip = $("tip");
+  $("title").textContent = words(g);
+  $("meta").textContent = [new Date(g.end * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }), g.tc[0].toUpperCase() + g.tc.slice(1), g.opening].join(" · ");
+  s.replaceChildren(); tip.replaceChildren();
+  const end = r?.moves.at(-1);
+  board.set({ fen: end ? end.fen : raw.fen, flip: g.color === "b", last: end?.uci ?? null, win: r ? r.win.at(-1) : null });
+  ply = r ? r.moves.length : 0; if (current()) graph.set(graphData(current())); ply = 0;
+  if (failed.has(openUrl)) { tip.append(message("oops", el("h2", { textContent: "I couldn't review this one" }), el("button", { textContent: "Try again", onclick: () => openGame(openUrl) }))); return; }
+  if (!r) { tip.append(message("think", el("h2", { textContent: "Give me a few seconds" }), el("p", { textContent: "I'm going over every move in this game." }), el("div", { className: "bar" }, el("i", { style: `width:${Math.round(pct * 100)}%` })))); return; }
+  tip.append(message(r.result === "win" ? "happy" : "calm", el("h2", { textContent: r.lesson.title }), el("p", { textContent: r.lesson.body })));
+  if (r.moves.length) tip.append(el("div", { className: "row" }, el("button", { className: "primary big", textContent: "Start review", onclick: () => go(1) }),
+    ...(r.mistakes.length ? [el("button", { textContent: r.mistakes.length === 1 ? "Retry my mistake" : "Retry my mistakes", onclick: () => openMoment(0) })] : [])));
+  const n = (who, ...k) => k.reduce((t, x) => t + (r.counts[who][x] || 0), 0);
+  const tr = (cells, cls = "") => el("tr", { className: cls }, ...cells);
+  if (!r.short) s.append(el("table", { className: "cmp" },
+    el("thead", {}, tr([el("th", { textContent: "" }), el("th", { textContent: "You" }), el("th", { textContent: g.opponent })])),
+    el("tbody", {}, tr([el("th", { textContent: "Accuracy (our estimate)" }), el("td", { textContent: r.accuracy ?? "–" }), el("td", { textContent: r.oppAccuracy ?? "–" })], "big"),
+      ...[["brilliant"], ["great"], ["best"], ["good", "excellent", "forced"], ["tricky"], ["inaccuracy"], ["mistake"], ["miss"], ["blunder"]].map(k => tr([el("th", {}, badge(k[0]), GRADE[k[0]][0]), el("td", { textContent: n("me", ...k) }), el("td", { textContent: n("opp", ...k) })])))));
+  const q = `Please coach me on this chess game. I was ${r.color === "w" ? "White" : "Black"} and I ${{ win: "won", loss: "lost", draw: "drew" }[r.result]}. Moves: ${pgnText(r)}. Stockfish says my costliest moves were: ${ranked(r).map(m => `${m.no}${m.color === "w" ? "." : "..."} ${m.san} (better was ${m.bestSan})`).join(", ") || "none"}. Explain in plain language what I should learn from it.`;
+  s.append(el("div", { className: "row" }, el("a", { className: "btn", textContent: "Ask Claude about this game", target: "_blank", rel: "noopener", href: "https://claude.ai/new?q=" + encodeURIComponent(q) }),
+    ...(r.url.startsWith("https://www.chess.com/") ? [el("a", { className: "btn", textContent: "Open on chess.com", target: "_blank", rel: "noopener", href: r.url })] : [])));
+}
+const pgnText = r => r.moves.map((m, i) => (m.color === "w" ? `${Math.floor(i / 2) + 1}. ` : "") + m.san).join(" ");
+const ranked = r => [...r.mistakes].sort((a, b) => b.drop - a.drop).slice(0, 5).sort((a, b) => a.ply - b.ply);
+
+/* the walkthrough: one move at a time, with feedback and the best move on request */
+function go(i) {
+  const r = report(); if (!r) return;
+  if (i > r.moves.length) { mode = "report"; draw(); scrollTo(0, 0); return; }
+  const entering = mode !== "walk";
+  mode = "walk"; best = false; ply = Math.max(1, i);
+  if (entering) { show(); scrollTo(0, 0); }
+  step(true);
+}
+function step(fresh = false) {
+  const r = report(), i = ply - 1, mv = r.moves[i], grade = r.grades[i], note = r.notes[i], mine = mv.color === r.color, from = i ? r.moves[i - 1].fen : r.start;
+  const line = lineOf(from, r.lines[i] || [], 5), isBest = !line.length || line[0].uci === mv.uci, m = r.mistakes.find(x => x.ply === i);
+  if (isBest) best = false;
+  const flip = r.color === "b";
+  if (best) {
+    const at = line[bestAt];
+    board.set({ fen: at.fen, flip, last: at.uci, win: r.win[i], arrows: bestAt ? [] : [{ uci: at.uci, kind: "best" }], badge: bestAt ? null : { sq: at.uci.slice(2, 4), grade: "best", sym: GRADE.best[1] } });
+    say("best", `${line[0].san} was the best move`, note.better || "The engine likes this move most here.", null, "happy");
+  } else {
+    board.set({ fen: mv.fen, flip, last: mv.uci, win: r.win[ply], badge: { sq: mv.uci.slice(2, 4), grade, sym: GRADE[grade][1] } });
+    say(grade, mv.san.endsWith("#") ? `${mv.san} is checkmate` : `${mv.san} ${GRADE[grade][2]}`, (mv.san.endsWith("#") ? "" : react(grade, mine, i >> 1)) + note.text, r.win[ply], mv.san.endsWith("#") ? (mine ? "wow" : "oops") : mine ? MOOD[grade] : ["blunder", "mistake", "miss"].includes(grade) ? "wow" : "calm");
+    if (grade === "brilliant" && fresh) play("brilliant");
+  }
+  $("bestbtn").disabled = isBest; $("bestbtn").setAttribute("aria-pressed", best); $("bestbtn").textContent = best ? (mine ? "My move" : "Their move") : "Best";
+  $("retry").hidden = !m; $("steps").className = m ? "" : "nr"; $("prev").disabled = ply <= 1; $("next").textContent = ply === r.moves.length ? "Finish" : "Next";
+  $("line").hidden = !best;
+  $("line").replaceChildren(...(best ? line.map((x, k) => { const b = el("button", { textContent: x.san, onclick: () => { bestAt = k; step(); $("line").children[k].focus({ preventScroll: true }); } }); b.setAttribute("aria-pressed", k === bestAt); return b; }) : []));
+  $("skip").disabled = !r.mistakes.some(x => x.ply >= ply);
+  graph.set(graphData(r)); moveList(r);
+}
+const bud = avatar("calm"); $("cbud").append(bud);
+function say(grade, head, text, win, mood) {
+  setMood(bud, mood); $("coach").classList.remove("pop"); void $("coach").offsetWidth; $("coach").classList.add("pop");
+  $("cbadge").className = `cb g-${grade}`; $("cbadge").textContent = GRADE[grade][1];
+  $("chead").textContent = head; $("ctext").textContent = text; $("cpct").textContent = win == null ? "" : `${Math.round(win)}%`; $("cpct").title = "Your winning chances";
+}
+function moveList(r) {
+  const box = $("moves");
+  if (movesFor !== r) {
+    movesFor = r;
+    const first = r.moves[0]?.color === "b" ? 1 : 0, no = +r.start.split(" ")[5];
+    box.replaceChildren(...r.moves.flatMap((m, i) => {
+      const b = el("button", { onclick: () => go(i + 1) }, m.san), g = r.grades[i]; b.dataset.i = i + 1;
+      if (["brilliant", "great", "tricky", "inaccuracy", "mistake", "miss", "blunder"].includes(g)) { b.append(el("i", { className: `g-${g}`, textContent: GRADE[g][1], ariaHidden: "true" })); b.ariaLabel = `${m.san}, ${GRADE[g][0]}`; }
+      const head = (i + first) % 2 === 0 || i === 0 ? [el("span", { className: "num", textContent: no + Math.floor((i + first) / 2) })] : [];
+      return i === 0 && first ? [...head, el("span", { textContent: "…" }), b] : [...head, b];
+    }));
+  }
+  box.querySelector("[aria-current]")?.removeAttribute("aria-current");
+  const b = box.querySelector(`[data-i="${ply}"]`); if (!b) return;
+  b.setAttribute("aria-current", "true");
+  const a = box.getBoundingClientRect(), c = b.getBoundingClientRect();
+  if (c.left < a.left || c.right > a.right) box.scrollLeft += c.left - a.left - a.width / 2 + c.width / 2;
+  if (c.top < a.top || c.bottom > a.bottom) box.scrollTop += c.top - a.top - a.height / 2 + c.height / 2;
+}
+const toggleBest = () => { if ($("bestbtn").disabled) return; best = !best; bestAt = 0; step(); };
+$("prev").onclick = () => go(ply - 1); $("next").onclick = () => go(ply + 1); $("bestbtn").onclick = toggleBest;
+$("retry").onclick = () => openMoment(-1, report().mistakes.find(m => m.ply === ply - 1));
+$("skip").onclick = () => { const m = report().mistakes.find(x => x.ply >= ply); if (m) go(m.ply + 1); };
+$("done").onclick = () => { mode = "report"; draw(); scrollTo(0, 0); };
+function seek(i) { if (report() && (mode === "walk" || mode === "report")) go(Math.max(1, Math.min(report().moves.length, i))); }
+addEventListener("keydown", e => {
+  if ($("review").hidden || !["walk", "report"].includes(mode) || !report() || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || e.target.closest?.("input,select,[role=slider],#board")) return;
+  if (e.key === "ArrowLeft" && mode === "walk") { go(ply - 1); e.preventDefault(); }
+  if (e.key === "ArrowRight") { mode === "report" ? go(1) : ply < report().moves.length && go(ply + 1); e.preventDefault(); }
+  if (e.key === "b" && mode === "walk") toggleBest();
+});
+
+/* ---------- retrying mistakes and playing on ---------- */
+let returnTo = null;
+function leave() { if (mode === "drill") drill.close(); if (mode === "play") playOn.close(); }
+function browse() { leave(); mode = returnTo ? "walk" : "report"; if (returnTo) { ply = returnTo; best = false; } draw(); }
+// i >= 0 runs through the costliest mistakes in turn; a single mistake returns to its place in the walkthrough.
+function openMoment(i, one) {
+  const r = report(), all = ranked(r), m = one || all[i]; if (!m) return browse();
+  if (one) returnTo = one.ply + 1; else if (i === 0) returnTo = null;
+  leave(); mode = "drill"; moment = i; show();
+  drill.open(m, { context: one ? `Move ${m.no}` : `Move ${m.no}, mistake ${i + 1} of ${all.length}` });
+  if (wide.matches) return; scrollTo(0, 0);
+}
+function nextMoment() { if (moment < 0) { browse(); if (mode === "walk") go(ply + 1); } else openMoment(moment + 1); }
+function playFrom(fen) { if (mode !== "drill") returnTo = null; leave(); mode = "play"; show(); playOn.open(fen); }
+$("back").onclick = browse;
+
+/* ---------- sign in ---------- */
+$("logo").append(avatar("calm")); soundButton($("sound"));
+$("hello").append(message("happy", el("h1", { textContent: `Hi, I'm ${BUDDY}` }), el("p", { textContent: "Give me your chess.com username and I'll go through your games with you, move by move. No password needed." })));
+function welcome(msg = "") { $("welcome").hidden = false; $("nav").hidden = $("who").hidden = true; for (const t of TABS) $(t).hidden = true; $("loginmsg").textContent = msg; $("go").disabled = false; $("go").textContent = "Load my games"; }
+$("login").onsubmit = async e => {
+  e.preventDefault(); const name = $("user").value.trim();
+  if (!/^[\w-]{2,40}$/.test(name)) return welcome("That doesn't look like a chess.com username.");
+  $("go").disabled = true; $("go").textContent = "Loading"; $("loginmsg").textContent = "";
+  try { await start(name); } catch (err) { welcome(err instanceof Friendly ? err.message : "Something went wrong while loading your games."); if (!(err instanceof Friendly)) console.error(err); }
+};
+$("who").onclick = () => { session++; leave(); mode = "report"; want = KEEP; $("user").value = user; user = null; local.set("chess-coach-user", null); welcome(); $("user").focus(); };
+const saved = local.get("chess-coach-user");
+if (saved) { $("user").value = saved; start(saved).catch(e => welcome(e.message)); } else welcome();
