@@ -4,8 +4,10 @@ import { message, setMood, act } from "./buddy.js";
 import { HABITS, study, habit, progressOn, often, common, takeaway } from "./coach.js";
 import { due } from "./practice.js";
 import { ago } from "./stats.js";
+import { local } from "./store.js";
 import { style, latest, journal, mistakes } from "./memory.js";
 
+export const TOLD = "chess-coach:told"; // the game he last reacted to
 const LAST = 12, FEW = 5, MIN = 8; // most and fewest games in the row of squares; games it takes before a mistake counts as a pattern
 const n = (x, one, many = one + "s") => `${x} ${x === 1 ? one : many}`;
 const CHANGE = { better: ["Getting better", "good"], worse: ["Getting worse", "bad"], new: ["New", "note"] };
@@ -47,10 +49,10 @@ export function mountHome(host, { onReview, onSee, onPractice, onProgress }) {
   root.addEventListener("pointerdown", () => { held = true; clearTimeout(timer); });
   for (const t of ["pointerup", "pointercancel"]) addEventListener(t, () => { if (held) { clearTimeout(timer); timer = setTimeout(() => { held = false; if (waiting) draw(); }, 400); } });
 
-  // One reaction per piece of news, once he's really on screen.
+  // One reaction per piece of news, once he's really on screen. On later visits he just waves hello.
   let cue = "";
   const seen = new IntersectionObserver(es => { if (es.at(-1).isIntersecting) { seen.disconnect(); act(guy, cue); } }, { threshold: .9 });
-  function react(id, mood, name) { setMood(guy, mood); if (told === id) return; told = id; cue = name; seen.disconnect(); seen.observe(guy); }
+  function react(id, mood, name) { setMood(guy, mood); if (told === id) return; told = id; cue = local.get(TOLD) === id ? "wave" : name; if (id.includes("/")) local.set(TOLD, id); seen.disconnect(); seen.observe(guy); }
 
   /* ---------- what he has to say ---------- */
   function talk({ user, games, reviews, memory, focus, working }, st) {

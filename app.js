@@ -2,7 +2,7 @@ import { Board, Graph } from "./board.js";
 import { Drill, mountPractice, lookAt, doneToday, SET } from "./practice.js";
 import { PlayOn } from "./play.js";
 import { mountGames, mountProgress } from "./stats.js";
-import { mountHome } from "./home.js";
+import { mountHome, TOLD } from "./home.js";
 import { remember, profile } from "./memory.js";
 import { Pool } from "./engine.js";
 import { avatar, setMood, act, look, message, react, MOOD, BUDDY, soundButton } from "./buddy.js";
@@ -50,7 +50,8 @@ function tab(name = location.hash.slice(1)) {
   if (name === "practice") practice.refresh();
   if (name === "review") draw();
 }
-addEventListener("hashchange", () => { tab(); scrollTo(0, 0); });
+// Once more a frame later: going back, the browser scrolls to the section named in the address after this.
+addEventListener("hashchange", () => { tab(); scrollTo(0, 0); requestAnimationFrame(() => scrollTo(0, 0)); });
 
 let toastTimer;
 function toast(text, label, act) {
@@ -212,7 +213,7 @@ function summary() {
   const msg = message(won || steady ? "happy" : "calm", el("h2", { textContent: lesson.title }), el("p", { textContent: lesson.body }));
   tip.append(msg);
   // Once per visit, and only when it's really on screen: it can be redrawn or left again within the same frame.
-  if (greet) requestAnimationFrame(() => { if (greet && msg.isConnected && mode === "report") { greet = false; act(msg.firstElementChild, won && steady ? "dance" : won || steady ? "cheer" : "nod"); } });
+  if (greet) requestAnimationFrame(() => { if (greet && msg.isConnected && mode === "report") { greet = false; act(msg.firstElementChild, local.get(TOLD) === r.url ? "nod" : won && steady ? "dance" : won || steady ? "cheer" : "nod"); } });
   if (r.moves.length) tip.append(el("div", { className: "row" }, el("button", { className: "primary big", textContent: "Start review", onclick: () => go(1) }),
     ...(r.mistakes.length ? [el("button", { textContent: r.mistakes.length === 1 ? "Retry my mistake" : "Retry my mistakes", onclick: () => openMoment(0) })] : [])));
   if (r.bookEnd && !r.short) {
