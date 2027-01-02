@@ -1,6 +1,8 @@
 // Play a position out against Stockfish, set near the user's level.
 import { Chess } from "./vendor/chess.js";
 import { Engine } from "./engine.js";
+import { message, setMood, act, look } from "./buddy.js";
+import { lookAt } from "./practice.js";
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
@@ -32,10 +34,11 @@ export class PlayOn {
     this.level = el("p", { className: "sub", textContent: "Starting the engine…" });
     this.backBtn = el("button", { type: "button", textContent: "Take back", onclick: () => this.takeBack() });
     this.root = el("div", { className: "stack" },
-      el("div", {}, el("h2", { textContent: "Play it out" }), el("p", { textContent: `You're ${this.me === "w" ? "White" : "Black"} against Stockfish.` }), this.level),
+      message("calm", el("h2", { textContent: "Play it out" }), el("p", { textContent: `You're ${this.me === "w" ? "White" : "Black"} against Stockfish.` }), this.level),
       this.status,
       el("div", { className: "row" }, this.backBtn, el("button", { type: "button", textContent: "Start over", onclick: () => this.open(fen) }),
         el("button", { type: "button", className: "primary", textContent: "Done", onclick: () => { this.close(); this.onExit?.(); } })));
+    this.bud = this.root.querySelector(".bud");
     this.host.replaceChildren(this.root);
     this.draw();
     try {
@@ -66,12 +69,18 @@ export class PlayOn {
       : g.isThreefoldRepetition() ? "Draw by repetition."
       : over ? "Draw by the 50-move rule."
       : mine ? (g.inCheck() ? "You're in check. Your move." : "Your move.") : "Stockfish is thinking…";
+    setMood(this.bud, g.isCheckmate() ? (mine ? "oops" : "wow") : over || mine ? "calm" : "think");
+    if (over) look(this.bud); else lookAt(this.bud, this.board.root);
   }
 
   push(uci) {
-    this.game.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+    const mv = this.game.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
     this.last = uci;
     this.draw();
+    const mine = mv.color === this.me, lost = !mine && mv.captured && mv.captured !== "p";
+    if (this.game.isGameOver()) act(this.bud, this.game.isCheckmate() && mine ? "dance" : "nod");
+    else if (mine && mv.captured) act(this.bud, "hop");
+    else if (lost) { setMood(this.bud, "oops"); act(this.bud, "wince"); }
   }
 
   async move(uci) {
@@ -108,6 +117,7 @@ export class PlayOn {
   fail(token) {
     if (token !== this.turn || !this.root) return;
     this.thinking = false;
+    setMood(this.bud, "oops");
     this.status.textContent = "The engine couldn't start. Reload the page to try again.";
   }
 }

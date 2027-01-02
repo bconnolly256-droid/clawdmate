@@ -1,9 +1,9 @@
 import { Board, Graph } from "./board.js";
-import { Drill, mountPractice } from "./practice.js";
+import { Drill, mountPractice, lookAt } from "./practice.js";
 import { PlayOn } from "./play.js";
 import { mountGames, mountProgress } from "./stats.js";
 import { Pool } from "./engine.js";
-import { avatar, setMood, message, react, MOOD, BUDDY, soundButton } from "./buddy.js";
+import { avatar, setMood, act, look, message, react, MOOD, BUDDY, soundButton } from "./buddy.js";
 import { play } from "./sound.js";
 import { reviewGame, gameInfo, lineOf, upgrade, VERSION, BLUNDER } from "./review.js";
 import { HABITS, habitOf, study, portrait, getFocus, setFocus, earlier, recurrence, takeaway, kept } from "./coach.js";
@@ -14,13 +14,14 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 const phone = matchMedia("(pointer:coarse)").matches;
 const pool = new Pool(phone ? 2 : Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 2)));
 
-let user = null, session = 0, games = [], reviews = new Map(), jobs = new Map(), failed = new Map(), openUrl = null, ply = 0, mode = "report", moment = -1, pct = 0;
+let user = null, session = 0, games = [], reviews = new Map(), jobs = new Map(), failed = new Map(), openUrl = null, ply = 0, mode = "report", moment = -1, pct = 0, greet = false;
 
 // On wide screens the tabs sit in the header; on phones they stay at the bottom.
 const wide = matchMedia("(min-width:860px)");
 const placeNav = () => wide.matches ? document.querySelector(".top").insertBefore($("nav"), document.querySelector(".acct")) : document.body.append($("nav"));
 wide.onchange = placeNav; placeNav();
 
+const bud = avatar("calm"), logo = avatar("calm"); $("cbud").append(bud);
 const board = new Board($("board"));
 const graph = new Graph($("graph"), i => seek(i));
 const drill = new Drill(board, $("panel"), { onNext: nextMoment, nextLabel: "Next", onPlay: playFrom });
@@ -38,7 +39,7 @@ const progressView = mountProgress($("progress"), {
 
 /* ---------- navigation ---------- */
 function tab(name = location.hash.slice(1)) {
-  if (!user) return;
+  cue(); if (!user) return;
   if (!TABS.includes(name)) name = "review";
   for (const t of TABS) $(t).hidden = t !== name;
   document.querySelectorAll("nav a").forEach(a => a.hash === "#" + name ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
@@ -112,7 +113,7 @@ function review(url) {
   const job = reviewGame(raw, who, pool, prio, (p, partial) => { if (url === openUrl && me === session) { pct = p; live(partial); } })
     .then(r => { put(`r|${who}|${url}`, r); if (me === session) reviews.set(url, r); return r; })
     .catch(e => { console.error(e); if (me === session) failed.set(url, true); return null; })
-    .finally(() => { if (me !== session) return; jobs.delete(url); lists(); if (!$("practice").hidden) practice.refresh(); if (url === openUrl) { if (mode === "report") draw(); } });
+    .finally(() => { if (me !== session) return; jobs.delete(url); lists(); if (!$("practice").hidden) practice.refresh(); if (url === openUrl && mode === "report") draw(); else if (reviews.has(url)) act(logo, "nod"); });
   jobs.set(url, job); lists();
   return job;
 }
@@ -142,14 +143,15 @@ const report = () => reviews.get(openUrl), current = () => report() || partial;
 const graphData = r => ({ win: r.win, marks: r.mistakes.map(m => ({ i: m.ply + 1, severity: m.drop >= BLUNDER ? "blunder" : "mistake" })), at: ply, color: r.color });
 
 function openGame(url) {
-  leave(); openUrl = url; partial = null; pct = 0; mode = "report"; ply = 0; failed.delete(url);
+  leave(); openUrl = url; partial = null; pct = 0; mode = "report"; ply = 0; greet = true; failed.delete(url);
   if (!reviews.has(url)) review(url);
   draw(); scrollTo(0, 0);
 }
-function live(p) { partial = p; if (mode === "report") { const b = $("tip").querySelector(".bar i"); if (b) b.style.width = Math.round(pct * 100) + "%"; graph.set(graphData(p)); } }
+function live(p) { partial = p; if (mode === "report") { $("tip").querySelector(".trek")?.style.setProperty("--p", Math.round(pct * 100) + "%"); graph.set(graphData(p)); } }
 
 // One place decides which parts of the screen show for each mode: report, walk, drill, play.
 function show() {
+  cue();
   const w = mode === "walk", rep = mode === "report", side = mode === "drill" || mode === "play";
   document.querySelector(".review").dataset.mode = mode;
   $("intro").hidden = !rep; $("coach").hidden = !w; $("steps").hidden = !w; $("graph").hidden = side; $("sum").hidden = !rep; $("walk").hidden = !w; $("drill").hidden = !side;
@@ -172,9 +174,16 @@ function summary() {
   board.set({ fen: end ? end.fen : raw.fen, flip: g.color === "b", last: end?.uci ?? null, win: r ? r.win.at(-1) : null });
   ply = r ? r.moves.length : 0; if (current()) graph.set(graphData(current())); ply = 0;
   if (failed.has(openUrl)) { tip.append(message("oops", el("h2", { textContent: "I couldn't review this one" }), el("button", { textContent: "Try again", onclick: () => openGame(openUrl) }))); return; }
-  if (!r) { tip.append(message("think", el("h2", { textContent: "Give me a few seconds" }), el("p", { textContent: "I'm going over every move in this game." }), el("div", { className: "bar" }, el("i", { style: `width:${Math.round(pct * 100)}%` })))); return; }
-  const lesson = takeaway(studied(), r, focus());
-  tip.append(message(r.result === "win" ? "happy" : "calm", el("h2", { textContent: lesson.title }), el("p", { textContent: lesson.body })));
+  if (!r) {
+    // He walks along the bar as it fills.
+    tip.append(el("div", { className: "say trek", style: `--p:${Math.round(pct * 100)}%` }, el("h2", { textContent: "Give me a few seconds" }), el("p", { textContent: "I'm going over every move in this game." }), el("div", { className: "track" }, el("div", { className: "walker" }, avatar("calm")), el("div", { className: "bar" }, el("i")))));
+    look(tip.querySelector(".bud"), 1, 0); return;
+  }
+  const lesson = takeaway(studied(), r, focus()), won = r.result === "win", steady = !r.short && focus() && !r.mistakes.some(m => habitOf(m).key === focus().key);
+  const msg = message(won || steady ? "happy" : "calm", el("h2", { textContent: lesson.title }), el("p", { textContent: lesson.body }));
+  tip.append(msg);
+  // Once per visit, and only when it's really on screen: it can be redrawn or left again within the same frame.
+  if (greet) requestAnimationFrame(() => { if (greet && msg.isConnected && mode === "report") { greet = false; act(msg.firstElementChild, won && steady ? "dance" : won || steady ? "cheer" : "nod"); } });
   if (r.moves.length) tip.append(el("div", { className: "row" }, el("button", { className: "primary big", textContent: "Start review", onclick: () => go(1) }),
     ...(r.mistakes.length ? [el("button", { textContent: r.mistakes.length === 1 ? "Retry my mistake" : "Retry my mistakes", onclick: () => openMoment(0) })] : [])));
   if (r.bookEnd && !r.short) {
@@ -204,13 +213,22 @@ const ranked = r => [...r.mistakes].sort((a, b) => b.drop - a.drop).slice(0, 5).
 /* the walkthrough: one move at a time, with feedback and the best move on request */
 function go(i) {
   const r = report(); if (!r) return;
-  if (i > r.moves.length) { mode = "report"; draw(); scrollTo(0, 0); return; }
-  const entering = mode !== "walk";
+  if (i > r.moves.length) { mode = "report"; greet = true; draw(); scrollTo(0, 0); return; }
+  const entering = mode !== "walk", was = ply;
   mode = "walk"; best = false; ply = Math.max(1, i);
   if (entering) { show(); scrollTo(0, 0); }
   step(true);
+  if (!entering && ply === was) return;
+  if (Date.now() - cued < 1300) act(bud, "hop"); // cuts a cheer for the last move short
+  cued = 0;
+  const k = ply - 1, mine = r.moves[k].color === r.color, grade = r.grades[k];
+  if (mine) cue(r.moves[k].san.endsWith("#") || ["brilliant", "great"].includes(grade) ? "cheer" : grade === "blunder" ? "wince" : !$("habit").hidden && !r.mistakes.some(m => m.ply === k) ? "nod" : "");
 }
+// Acts wait for a short pause on a move, so nothing plays or piles up while tapping through quickly.
+let cueTimer, cued = 0;
+function cue(name) { clearTimeout(cueTimer); if (name) cueTimer = setTimeout(() => { cued = Date.now(); act(bud, name); }, 250); }
 function step(fresh = false) {
+  cue();
   const r = report(), i = ply - 1, mv = r.moves[i], grade = r.grades[i], note = r.notes[i], mine = mv.color === r.color, from = i ? r.moves[i - 1].fen : r.start;
   const line = lineOf(from, r.lines[i] || [], 5), isBest = !line.length || line[0].uci === mv.uci, m = r.mistakes.find(x => x.ply === i);
   if (isBest) best = false;
@@ -224,6 +242,7 @@ function step(fresh = false) {
     say(grade, mv.san.endsWith("#") ? `${mv.san} is checkmate` : `${mv.san} ${GRADE[grade][2]}`, (mv.san.endsWith("#") ? "" : react(grade, mine, i >> 1)) + note.text, r.win[ply], mv.san.endsWith("#") ? (mine ? "wow" : "oops") : mine ? MOOD[grade] : ["blunder", "mistake", "miss"].includes(grade) ? "wow" : "calm");
     if (grade === "brilliant" && fresh) play("brilliant");
   }
+  lookAt(bud, board.sq[(best ? line[bestAt] : mv).uci.slice(2, 4)]);
   habitBox(r, i, m);
   $("bestbtn").disabled = isBest; $("bestbtn").setAttribute("aria-pressed", best); $("bestbtn").textContent = best ? (mine ? "My move" : "Their move") : "Best";
   $("retry").hidden = !m; $("steps").className = m ? "" : "nr"; $("prev").disabled = ply <= 1; $("next").textContent = ply === r.moves.length ? "Finish" : "Next";
@@ -246,7 +265,6 @@ function habitBox(r, i, m) {
       toast(`Move ${past.m.no} against ${past.r.opponent}: the same habit.`, "Go back", () => { openGame(here.url); go(here.ply); });
     } })] : []));
 }
-const bud = avatar("calm"); $("cbud").append(bud);
 function say(grade, head, text, win, mood) {
   setMood(bud, mood); $("coach").classList.remove("pop"); void $("coach").offsetWidth; $("coach").classList.add("pop");
   $("cbadge").className = `cb g-${grade}`; $("cbadge").textContent = GRADE[grade][1];
@@ -301,9 +319,9 @@ function playFrom(fen) { if (mode !== "drill") returnTo = null; leave(); mode = 
 $("back").onclick = browse;
 
 /* ---------- sign in ---------- */
-$("logo").append(avatar("calm")); soundButton($("sound"));
+$("logo").append(logo); soundButton($("sound"));
 $("hello").append(message("happy", el("h1", { textContent: `Hi, I'm ${BUDDY}` }), el("p", { textContent: "Give me your chess.com username and I'll go through your games with you, move by move. No password needed." })));
-function welcome(msg = "") { $("welcome").hidden = false; $("nav").hidden = $("who").hidden = true; for (const t of TABS) $(t).hidden = true; $("loginmsg").textContent = msg; $("go").disabled = false; $("go").textContent = "Load my games"; }
+function welcome(msg = "") { cue(); if ($("welcome").hidden && !msg) act($("hello").querySelector(".bud"), "wave"); $("welcome").hidden = false; $("nav").hidden = $("who").hidden = true; for (const t of TABS) $(t).hidden = true; $("loginmsg").textContent = msg; $("go").disabled = false; $("go").textContent = "Load my games"; }
 $("login").onsubmit = async e => {
   e.preventDefault(); const name = $("user").value.trim();
   if (!/^[\w-]{2,40}$/.test(name)) return welcome("That doesn't look like a chess.com username.");

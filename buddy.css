@@ -1,4 +1,7 @@
-/* The little guy: size, moods and movement. */
-.bud{display:block;width:64px;padding-top:6px}.bud svg{display:block;width:100%;height:auto}
+/* The little guy: size and the small hop on every move. His moods and acts are in buddy.js. */
+.bud{display:block;width:64px;padding-top:6px;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+/* His crown, sparkles and z's reach outside the box. They take no space and no taps. */
+.bud svg{display:block;width:100%;height:auto;overflow:visible;pointer-events:none}
 @media(max-width:480px){.bud{width:46px}}
-@media(prefers-reduced-motion:no-preference){.pop .bud{animation:hop .28s ease-out}@keyframes hop{40%{transform:translateY(-5px)}}}
+@media(prefers-reduced-motion:reduce){.bud [data-p=look]{transform:none!important}}
+@media(prefers-reduced-motion:no-preference){.pop .bud [data-p=rig]{animation:hop .28s step-end}@keyframes hop{0%{transform:translateY(-1px)}20%{transform:translateY(-2px)}60%{transform:translateY(-1px)}80%{transform:none}}}

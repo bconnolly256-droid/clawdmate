@@ -1,6 +1,6 @@
 // The Games list and the Progress screen.
 import { gameInfo, BLUNDER } from "./review.js";
-import { message } from "./buddy.js";
+import { message, act } from "./buddy.js";
 import { HABITS, study, habit, progressOn, trends, portrait, common, often, askClaude } from "./coach.js";
 
 const RESULT = { win: "Won", loss: "Lost", draw: "Drew" };
@@ -133,7 +133,9 @@ const record = gs => ["win", "draw", "loss"].map(r => gs.filter(g => g.result ==
 export function mountProgress(host, { onPractice, onSee, onFocus }) {
   const root = el("div", "pg");
   host.append(root);
-  let sig = "", opened = false;
+  let sig = "", opened = false, waved = false;
+  // He waves the first time his bubble comes into view, clear of the tabs at the bottom.
+  const hi = new IntersectionObserver(es => { if (!es.at(-1).isIntersecting) return; waved = true; hi.disconnect(); act(es.at(-1).target, "wave"); }, { threshold: .9, rootMargin: "0px 0px -72px" });
 
   function draw(reviews, total, focus) {
     const games = reviews.filter(g => !g.short && g.accuracy !== null);
@@ -251,7 +253,8 @@ export function mountProgress(host, { onPractice, onSee, onFocus }) {
       if (s === sig) return;
       sig = s;
       const focused = root.contains(document.activeElement) && document.activeElement.id;
-      root.replaceChildren(...draw(reviews, total, focus));
+      hi.disconnect(); root.replaceChildren(...draw(reviews, total, focus));
+      const bud = !waved && root.querySelector(".bud"); if (bud) hi.observe(bud);
       if (focused) document.getElementById(focused)?.focus();
     },
   };

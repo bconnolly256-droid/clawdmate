@@ -1,5 +1,5 @@
 // "Find the better move" drills built from the user's own mistakes, plus the spaced-repetition Practice screen.
-import { message, setMood } from "./buddy.js";
+import { message, setMood, act, look } from "./buddy.js";
 import { play } from "./sound.js";
 import { Board } from "./board.js";
 import { Chess } from "./vendor/chess.js";
@@ -36,6 +36,23 @@ export function progress(mistakes) {
 const SET = 6, TODAY = "chess-coach:today", day = () => new Date().toDateString();
 const doneToday = () => { try { const t = JSON.parse(localStorage.getItem(TODAY)); return t?.day === day() ? t.n : 0; } catch { return 0; } };
 const countToday = () => { try { localStorage.setItem(TODAY, JSON.stringify({ day: day(), n: doneToday() + 1 })); } catch { /* as above */ } };
+
+/* ---------- the little guy ---------- */
+// Turns his eyes toward something on the page.
+export function lookAt(bud, e) {
+  const a = bud.getBoundingClientRect(), b = e.getBoundingClientRect(), x = b.x + b.width / 2 - a.x - a.width / 2, y = b.y + b.height / 2 - a.y - a.height / 2, d = Math.max(Math.abs(x), Math.abs(y)) || 1;
+  look(bud, x / d, y / d);
+}
+// Nods off when nothing has been touched for a while and wakes with a hop. Only counts while he's on screen. Returns a function that stops it.
+function doze(bud, wake, ms = 40000) {
+  let timer, mood = null, seen = false;
+  const rest = () => { clearTimeout(timer); if (seen && !mood) timer = setTimeout(() => { mood = bud.dataset.mood; setMood(bud, "sleepy"); look(bud); }, ms); };
+  const touch = () => { if (mood) { if (bud.dataset.mood === "sleepy") setMood(bud, mood); mood = null; wake(); act(bud, "hop"); } rest(); };
+  const io = new IntersectionObserver(es => { const was = seen; seen = es.at(-1).isIntersecting; if (seen && !was && !mood) wake(); rest(); });
+  io.observe(bud);
+  for (const t of ["pointerdown", "keydown"]) document.addEventListener(t, touch, true);
+  return () => { clearTimeout(timer); io.disconnect(); for (const t of ["pointerdown", "keydown"]) document.removeEventListener(t, touch, true); };
+}
 
 /* ---------- one drill ---------- */
 function question(m) {
@@ -75,9 +92,12 @@ export class Drill {
         this.onNext ? el("button", { type: "button", textContent: "Skip", onclick: () => this.onNext() }) : null));
     this.host.replaceChildren(this.root);
     this.ask();
+    this.bud = this.msg.firstElementChild;
+    this.stop = doze(this.bud, () => this.face());
   }
 
   close() {
+    this.stop?.(); this.stop = null;
     document.removeEventListener("keydown", this.keys);
     this.root?.remove();
     this.m = this.root = null;
@@ -89,9 +109,11 @@ export class Drill {
   }
   say(text, cls = "") {
     this.fb.textContent = text; this.fb.className = "drill-fb " + cls;
-    setMood(this.msg.firstElementChild, cls === "good" ? "wow" : cls === "bad" ? "oops" : "think");
+    setMood(this.bud, cls === "good" ? "wow" : cls === "bad" ? "oops" : "think"); this.face();
     if (cls) play(cls === "good" ? "right" : "wrong");
   }
+  // Eyes on the board while there's something to find, on you once it's solved.
+  face() { if (this.done) look(this.bud); else lookAt(this.bud, this.board.root); }
   miss() { if (!this.failed) { this.failed = true; record(this.m, false); } }
 
   // The first hint is the question to ask, which is the skill being trained, so it doesn't count against you.
@@ -109,16 +131,17 @@ export class Drill {
     if (m.good.includes(uci)) {
       if (!this.failed) record(m, true);
       this.say(uci === m.best ? `Yes, ${m.bestSan} is the best move.` : `Good move. It's about as strong as ${m.bestSan}.`, "good");
-      return this.reveal();
+      return this.reveal(this.failed ? "nod" : "cheer");
     }
     this.miss();
     this.say(uci === m.uci ? "That's the move from the game. Look for something stronger." : "There's something stronger. Try again.", "bad");
+    act(this.bud, uci === m.uci ? "wince" : "shake");
     this.ask();
   }
 
-  reveal() {
+  reveal(name) {
     const m = this.m;
-    this.done = true;
+    this.done = true; this.face();
     this.tools.remove();
     if (!this.fb.textContent) this.say(`The best move is ${m.bestSan}.`);
     this.fb.after(el("p", { textContent: m.why }), el("p", { className: "sub", textContent: "Ask yourself next time" }), el("p", { className: "ask", textContent: this.habit.ask }));
@@ -139,7 +162,9 @@ export class Drill {
         el("div", { className: "row" }, link, copy)));
     this.step("line", 0);
     next?.focus({ preventScroll: true });
-    this.onSolved?.(m, !this.failed);
+    name = this.onSolved?.(m, !this.failed) || name;
+    if (name === "dance") setMood(this.bud, "happy");
+    if (name) act(this.bud, name);
   }
 
   chipRow(which, title) {
@@ -199,7 +224,7 @@ export function mountPractice(host, { getReviews, getFocus = () => null, playFro
   const board = new Board(boardHost);
   let kind = "all", current = null, clock = 0;
   const shown = new Map(); // id -> order last shown, so skipped and missed ones go to the back
-  const drill = new Drill(board, panel, { onSolved: () => { countToday(); update(); }, onNext: next, nextLabel: "Next position", onPlay: fen => playFrom(fen) });
+  const drill = new Drill(board, panel, { onSolved: () => { countToday(); update(); return doneToday() === SET && "dance"; }, onNext: next, nextLabel: "Next position", onPlay: fen => playFrom(fen) });
   filter.onchange = () => setKind(filter.value);
 
   const all = () => getReviews().flatMap(r => r.mistakes.map(m => ({ m, r })));
