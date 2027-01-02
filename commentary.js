@@ -2,15 +2,15 @@
 // Every claim comes from the board (chess.js) or from the engine's own lines; nothing is guessed.
 import { Chess } from "./vendor/chess.js";
 
-const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
-const NAME = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
+export const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+export const NAME = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
 const BAD = ["inaccuracy", "mistake", "miss", "blunder"];
 const SIDE = { w: "White", b: "Black" }, other = c => c === "w" ? "b" : "w";
 const pick = (list, seed) => list[seed % list.length];
 const an = p => "a " + NAME[p];
 
 /* ---------- board facts ---------- */
-const load = fen => { try { return new Chess(fen); } catch { return null; } };
+export const load = fen => { try { return new Chess(fen); } catch { return null; } };
 // The same position with the other side to move, to ask "what would they take if it were their turn?"
 function flipped(fen) { const f = fen.split(" "); f[1] = other(f[1]); f[3] = "-"; return load(f.join(" ")); }
 const tryMove = (c, from, to) => { try { return c.move({ from, to, promotion: "q" }); } catch { return null; } };
@@ -33,7 +33,7 @@ function takeWith(c, from, sq) {
 }
 const pieces = c => c.board().flat().filter(Boolean);
 // Pieces of `color` that lose material if the other side is to move in `c`.
-const loose = (c, color) => new Set(c ? pieces(c).filter(p => p.color === color && p.type !== "k" && take(c, p.square) > 0).map(p => p.square) : []);
+export const loose = (c, color) => new Set(c ? pieces(c).filter(p => p.color === color && p.type !== "k" && take(c, p.square) > 0).map(p => p.square) : []);
 
 /* ---------- engine lines ---------- */
 // What `color` ends up winning in a line, taken at the calm moment where it looks worst for them. null if nothing.
@@ -159,7 +159,7 @@ function played(x, seed) {
           const guarded = replyCanBeTaken(r), sq = r.to, moved = sq === uci.slice(2, 4);
           s = lost.net === VAL[r.captured] && !guarded && !load(after)?.isAttacked(sq, color) ? `Your ${NAME[r.captured]} on ${sq} is left unprotected${moved ? " there" : ""}, and ${SIDE[foe]} can take it${via ? ` with ${via}` : ""}.`
             : `${SIDE[foe]} can take your ${NAME[r.captured]} on ${sq}${via ? ` with ${via}` : ""}${lost.net === VAL[r.captured] ? "" : ` and come out ahead by ${words(lost)}`}.`;
-        } else s = pick([`${san} lets ${SIDE[foe]} win ${words(lost)}${via ? `, starting with ${via}` : ""}.`, `${via ? `After ${via}, ` : ""}${SIDE[foe]} wins ${words(lost)} in the engine's line.`], seed);
+        } else s = pick([`${san} lets ${SIDE[foe]} win ${words(lost)}${via ? `, starting with ${via}` : ""}.`, `${via ? `After ${via}, ` : ""}${SIDE[foe]} can win ${words(lost)}.`], seed);
         return join(s, chances(before, now, seed, true));
       }
       if (missedReal) return join(pick([`You had a chance to win ${words(missed)} here, and ${san} passes it up.`, `You could have won ${words(missed)} here, but ${san} lets it go.`], seed), chances(before, now, seed, true));
@@ -197,13 +197,13 @@ function played(x, seed) {
 
   if (!mine) return join(pick([`${him} plays ${san}.`, `${san} is ${him}'s choice.`, `${him} goes with ${san}.`], seed), second || level);
   if (second) return join(`${san} was the move to find.`, second);
-  const base = { best: [`${san} is the engine's top choice here.`, `You found the engine's favorite move with ${san}.`, `${san} is exactly what the engine would play.`],
-    great: [`${san} was the move to find.`], excellent: [`${san} is about as good as the engine's own pick.`, `${san} is a strong move, very close to the best.`],
+  const base = { best: [`${san} is the strongest move here.`, `You found the best move with ${san}.`, `Nothing beats ${san} here.`],
+    great: [`${san} was the move to find.`], excellent: [`${san} is about as good as it gets here.`, `${san} is a strong move, very close to the best.`],
     good: [`${san} is a fine move, though not the very best.`, `${san} is a reasonable choice, with something slightly better available.`] }[grade] || [`You played ${san}.`];
   return join(pick(base, seed), level);
 }
 // Pieces of `color` that were already in danger before this move.
-function looseBefore(fen, color) { const c = load(fen); return !c || c.inCheck() ? new Set() : loose(flipped(fen), color); }
+export function looseBefore(fen, color) { const c = load(fen); return !c || c.inCheck() ? new Set() : loose(flipped(fen), color); }
 function moveOf(fen, uci) { const c = load(fen); try { return c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }); } catch { return {}; } }
 // Can the piece that just captured be taken back?
 function replyCanBeTaken(r) { const c = load(r.fen); return !!c && c.attackers(r.to, c.turn()).some(s => { const ok = tryMove(c, s, r.to); if (ok) c.undo(); return ok; }); }
@@ -224,7 +224,7 @@ function better({ fen, uci, after, mine, color, before, best, reply, mistake, la
   const saves = lost && netOf(best, color) >= 0 ? `avoids losing ${words(lost)}` : "";
   if (main) return join(`${lead} ${main}${saves ? (/,| and /.test(main) ? `. It also ${saves}` : ` and ${saves}`) : ""}.`, hold);
   if (saves) return join(`${lead} ${saves}.`, hold);
-  return mine ? join(`${b.san} is the engine's choice here.`, hold) : `${SIDE[color]}'s best was ${b.san}.`;
+  return mine ? join(`${b.san} keeps more of your chances.`, hold) : `${SIDE[color]}'s best was ${b.san}.`;
 }
 
 // Did this move offer a knight, bishop, rook or queen for clearly less? Returns the piece offered, or null.
@@ -244,8 +244,8 @@ function special({ grade, mine, color, sac, now, san }) {
     ? `You offered your ${sac.piece} on ${sac.sq}, and it works. ${foe} can take it, but your winning chances still sit at about ${pc(now)}.`
     : `${him} offered their ${sac.piece} on ${sac.sq}, and the sacrifice is sound.`;
   if (grade === "tricky") return mine
-    ? `The engine likes another move a bit more, but ${san} sets a real problem: ${foe} has only one good reply.`
-    : `The engine doesn't love ${san}, but there's only one good way for you to answer it.`;
+    ? `There was a slightly stronger move, but ${san} sets a real problem: ${foe} has only one good reply.`
+    : `${san} isn't their best, but there's only one good way for you to answer it.`;
   return "";
 }
 

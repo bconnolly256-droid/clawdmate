@@ -1,5 +1,7 @@
 // The Games list and the Progress screen.
-import { gameInfo, HABIT, BLUNDER } from "./review.js";
+import { gameInfo, BLUNDER } from "./review.js";
+import { message } from "./buddy.js";
+import { HABITS, study, habit, progressOn, trends, portrait, common, often, askClaude } from "./coach.js";
 
 const RESULT = { win: "Won", loss: "Lost", draw: "Drew" };
 const n = (x, one, many = one + "s") => `${x} ${x === 1 ? one : many}`;
@@ -128,31 +130,50 @@ const tile = (big, label, note) => el("div", "", el("b", "num", big), el("strong
 const card = (cls, title, ...kids) => el("section", "card " + cls, title && el("h2", "", title), ...kids);
 const record = gs => ["win", "draw", "loss"].map(r => gs.filter(g => g.result === r).length);
 
-export function mountProgress(host, { onPractice }) {
+export function mountProgress(host, { onPractice, onSee, onFocus }) {
   const root = el("div", "pg");
   host.append(root);
   let sig = "", opened = false;
 
-  function draw(reviews, total) {
+  function draw(reviews, total, focus) {
     const games = reviews.filter(g => !g.short && g.accuracy !== null);
-        if (!games.length) {
+    if (!games.length) {
       return [el("section", "card focus", el("h1", "", "Nothing to show yet"),
         el("p", "", total ? "This fills in as your games are reviewed." : "Play a game on chess.com, then come back."))];
     }
-    const ms = games.flatMap(g => g.mistakes), N = games.length;
-    const kinds = {};
-    for (const m of ms) { const k = kinds[m.kind] ??= { count: 0, lost: 0 }; k.count++; k.lost += m.drop; }
-    const ranked = Object.entries(kinds).sort((a, b) => b[1].lost - a[1].lost);
-    const out = [];
+    const ms = games.flatMap(g => g.mistakes), N = games.length, st = study(reviews), out = [];
+    const active = focus || (st.habits[0] && { key: st.habits[0].key, since: Infinity });
+    const button = (text, cls, act) => { const b = el("button", cls, text); b.type = "button"; b.onclick = act; return b; };
+    const examples = h => el("div", "egs", ...h.hits.slice(0, 3).map(({ m, r }) => {
+      const b = button("", "", () => onSee(r.url, m.ply + 1));
+      b.append(el("span", "", el("strong", "", `Move ${m.no}: ${m.san}`), el("span", "sub", `against ${r.opponent}, ${/^(Just|Yest)/.test(ago(r.end)) ? ago(r.end).toLowerCase() : ago(r.end)}`)), el("span", "sub num", `cost ${Math.round(m.drop)}%`), el("span", "", "›"));
+      return b;
+    }));
 
-    // 1. The one thing to work on
-    const trust = N < 10 ? `From ${n(N, "reviewed game")}. That's too few to be sure, so treat this as a first look.` : `From ${n(N, "reviewed game")}.`;
-    if (ranked.length) {
-      const [kind, k] = ranked[0], go = el("button", "primary", "Practice these");
-      go.type = "button"; go.id = "practice-kind"; go.onclick = () => onPractice(kind);
-      out.push(el("section", "card focus", el("span", "sub", "Work on this first"), el("h1", "", HABIT[kind][0]), el("p", "", HABIT[kind][1]), go,
-        el("p", "sub", `${kind}: ${n(k.count, "time")}. ${trust}`)));
-    } else out.push(el("section", "card focus", el("h1", "", "No big mistakes found"), el("p", "sub", trust)));
+    // 1. The one habit to work on, and whether it's getting better
+    if (active) {
+      const h = habit(st, active.key), H = HABITS[active.key], p = progressOn(st, active), top = st.habits[0]?.key === active.key;
+      const row = games.slice(0, 20).reverse(), dots = el("div", "dots", ...row.map(g => { const i = el("i", h.urls.has(g.url) ? "hit" : ""); if (g.end > active.since) i.classList.add("new"); return i; }));
+      const hits = row.filter(g => h.urls.has(g.url)).length;
+      dots.setAttribute("role", "img"); dots.setAttribute("aria-label", `It happened in ${hits} of your last ${row.length} games.`);
+      const next = st.habits.find(x => x.key !== active.key && x.games > 1);
+      const verdict = !p.now.n ? "Your next games will show whether it's working."
+        : p.verdict === "better" ? `It's working. Since you started on this: ${often(p.now)}. Before: ${often(p.was)}.`
+        : p.verdict === "worse" ? `It's happening more. Since you started on this: ${often(p.now)}. Before: ${often(p.was)}. Slow down and ask the question every move.`
+        : `Since you started on this: ${often(p.now)}. Before: ${often(p.was)}.${p.verdict === "early" ? " Too early to call." : " About the same so far."}`;
+      const go = button("Practice these", "primary", () => onPractice(active.key)); go.id = "practice-kind"; go.disabled = !h.hits.length;
+      out.push(el("section", "card focus", el("span", "sub", "Your focus"), el("h1", "", H.title),
+        el("p", "", `${H.name} came up in ${h.games} of your last ${n(N, "game")}${top && N > 1 && h.games > 1 ? " and has cost you more than any other habit" : ""}. ${common(h).join(" ")}`),
+        el("div", "", el("p", "sub", "Ask yourself before every move"), el("p", "ask", H.ask)), el("p", "", H.how),
+        el("div", "", dots, el("p", "sub", `Your last games, newest on the right. Filled means it happened.${p.now.n ? " Underlined games came after you started on this." : ""}`)),
+        focus && el("p", "", verdict), N < 10 && el("p", "sub", `That's only ${n(N, "game")}, so treat this as a first look.`),
+        el("div", "row", go, p.verdict === "better" && next && button(`Next up: ${HABITS[next.key].name.toLowerCase()}`, "", () => onFocus(next.key)))));
+      if (h.hits.length) out.push(card("", "From your games", examples(h)));
+    } else out.push(el("section", "card focus", el("h1", "", "No big mistakes found"), el("p", "sub", `From ${n(N, "reviewed game")}.`)));
+
+    // What kind of player you are, in Clawdmate's words
+    const facts = portrait(st), side = (good, title) => { const fs = facts.filter(f => f.good === good).slice(0, 3); return fs.length && el("div", "facts " + (good ? "up" : "down"), el("h3", "", title), ...fs.map(f => el("div", "", el("strong", "", f.title), el("p", "", f.text)))); };
+    if (facts.length) out.push(message("happy", el("h2", "", "What I know about how you play"), side(true, "What you do well") || null, side(false, "What's holding you back") || null, el("p", "sub", `From your last ${n(N, "game")}. I update this after every game.`)));
 
     // 2. Three numbers
     const [w, d, l] = record(games), blunders = ms.filter(m => m.drop >= BLUNDER).length;
@@ -161,8 +182,24 @@ export function mountProgress(host, { onPractice }) {
       tile(`${Math.round(avg(games.map(g => g.accuracy)))}%`, "Accuracy", "Our estimate"),
       tile((blunders / N).toFixed(1), "Blunders a game")));
 
-    // 3. What goes wrong
-    if (ms.length) out.push(card("", "What goes wrong", bars(Object.entries(kinds).sort((a, b) => b[1].count - a[1].count).map(([k, v]) => [k, v.count, n(v.count, "time")]))));
+    // 3. What's changing, and what already goes well
+    const moved = trends(st), said = [];
+    for (const t of [...moved.filter(t => t.change < 0).slice(0, 2), ...moved.filter(t => t.change > 0).slice(-2).reverse()])
+      said.push([t.change < 0 ? "Getting better" : "Slipping", `${HABITS[t.key].name}: ${often(t.now)} lately, ${often(t.was)} before that.`, t.change < 0]);
+    if (said.length) out.push(card("", "What's changing", el("ul", "said", ...said.map(([tag, text, good]) => el("li", good ? "up" : "down", el("strong", "", tag), el("span", "", text))))));
+
+    // 4. Every habit, with its own examples
+    if (st.habits.length) out.push(card("habits", "All your habits", ...st.habits.map(h => {
+      const H = HABITS[h.key], bar = el("i"), d = el("details", "", el("summary", "", el("span", "", H.name), el("span", "num sub", `${h.games} of ${n(N, "game")}`), bar));
+      bar.style.setProperty("--w", `${100 * h.games / N}%`); bar.setAttribute("aria-hidden", "true");
+      d.ontoggle = () => { if (!d.open || d.children.length > 1) return; d.append(el("div", "stack", el("p", "ask", H.ask), el("p", "", H.how), examples(h),
+        el("div", "row", button("Practice these", "", () => onPractice(h.key)), h.key !== active.key && button("Make this my focus", "", () => onFocus(h.key))))); };
+      return d;
+    })));
+    if (st.habits.length) {
+      const a = el("a", "btn", "Ask Claude to coach me on this"); a.target = "_blank"; a.rel = "noopener"; a.href = "https://claude.ai/new?q=" + encodeURIComponent(askClaude(st, active));
+      out.push(el("div", "row", a));
+    }
 
     // Everything else stays folded away
     const cols = el("div", "cols"), sum = el("summary", "", "More detail"), det = el("details", "", sum, cols);
@@ -209,12 +246,12 @@ export function mountProgress(host, { onPractice }) {
     return out;
   }
   return {
-    set({ reviews = [], total = reviews.length }) {
-      const s = total + "|" + reviews.map(r => r.url).join();
+    set({ reviews = [], total = reviews.length, focus = null }) {
+      const s = total + "|" + focus?.key + focus?.since + "|" + reviews.map(r => r.url).join();
       if (s === sig) return;
       sig = s;
       const focused = root.contains(document.activeElement) && document.activeElement.id;
-      root.replaceChildren(...draw(reviews, total));
+      root.replaceChildren(...draw(reviews, total, focus));
       if (focused) document.getElementById(focused)?.focus();
     },
   };

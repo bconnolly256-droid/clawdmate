@@ -1,11 +1,12 @@
 import { Board, Graph } from "./board.js";
-import { Drill, mountPractice, record } from "./practice.js";
+import { Drill, mountPractice } from "./practice.js";
 import { PlayOn } from "./play.js";
 import { mountGames, mountProgress } from "./stats.js";
 import { Pool } from "./engine.js";
 import { avatar, setMood, message, react, MOOD, BUDDY, soundButton } from "./buddy.js";
 import { play } from "./sound.js";
 import { reviewGame, gameInfo, lineOf, upgrade, VERSION, BLUNDER } from "./review.js";
+import { HABITS, habitOf, study, portrait, getFocus, setFocus, earlier, recurrence, takeaway, kept } from "./coach.js";
 import { fetchGames, put, get, reviewsOf, local, Friendly } from "./store.js";
 
 const $ = id => document.getElementById(id), KEEP = 30, MORE = 50, TABS = ["review", "practice", "games", "progress"];
@@ -22,13 +23,18 @@ wide.onchange = placeNav; placeNav();
 
 const board = new Board($("board"));
 const graph = new Graph($("graph"), i => seek(i));
-const drill = new Drill(board, $("panel"), { onSolved: (m, first) => record(m, first), onNext: nextMoment, nextLabel: "Next", onPlay: playFrom });
+const drill = new Drill(board, $("panel"), { onNext: nextMoment, nextLabel: "Next", onPlay: playFrom });
 const playOn = new PlayOn(board, $("panel"), { get rating() { return games[0] ? gameInfo(games[0], user).rating : undefined; }, onExit: browse });
 let want = KEEP, hasMore = true;
 const list = () => games.map(g => reviews.get(g.url)).filter(Boolean);
-const practice = mountPractice($("practice"), { getReviews: list, playFrom: fen => { location.hash = "review"; tab("review"); playFrom(fen); } });
+const studied = () => study(list()), focus = () => getFocus(user);
+const practice = mountPractice($("practice"), { getReviews: list, getFocus: () => user && focus(), playFrom: fen => { location.hash = "review"; tab("review"); playFrom(fen); } });
 const gamesView = mountGames($("games"), { onOpen: url => { openGame(url); location.hash = "review"; }, onMore: more });
-const progressView = mountProgress($("progress"), { onPractice: kind => { practice.setKind?.(kind); location.hash = "practice"; } });
+const progressView = mountProgress($("progress"), {
+  onPractice: key => { practice.setKind(key); location.hash = "practice"; },
+  onSee: (url, ply) => { location.hash = "review"; tab("review"); openGame(url); go(ply); },
+  onFocus: key => { setFocus(user, key, games[0].end_time); lists(); scrollTo(0, 0); },
+});
 
 /* ---------- navigation ---------- */
 function tab(name = location.hash.slice(1)) {
@@ -71,7 +77,7 @@ async function start(name) {
 }
 function lists() {
   gamesView.set({ games, reviews, busyUrl: [...jobs.keys()][0] ?? null, user, onMore: more, hasMore });
-  progressView.set({ reviews: list(), total: Math.max(Math.min(games.length, KEEP), list().length) });
+  progressView.set({ reviews: list(), focus: focus(), total: Math.max(Math.min(games.length, KEEP), list().length) });
 }
 async function more() {
   const me = session, target = want + MORE;
@@ -119,6 +125,8 @@ async function background(me) {
     await review(next.url);
   }
   if (looping === me) looping = 0;
+  // Once there's enough to go on, settle on one habit, so later games can be measured against it.
+  if (me === session && !focus()) { const s = studied(), top = s.habits.find(h => h.games > 1); if (top && s.games.length >= 8) { setFocus(user, top.key, games[0].end_time); lists(); if (mode === "report") draw(); } }
 }
 
 /* ---------- review screen ---------- */
@@ -145,7 +153,7 @@ function show() {
   const w = mode === "walk", rep = mode === "report", side = mode === "drill" || mode === "play";
   document.querySelector(".review").dataset.mode = mode;
   $("intro").hidden = !rep; $("coach").hidden = !w; $("steps").hidden = !w; $("graph").hidden = side; $("sum").hidden = !rep; $("walk").hidden = !w; $("drill").hidden = !side;
-  if (!w) $("line").hidden = true;
+  if (!w) $("line").hidden = $("habit").hidden = true;
 }
 function draw() {
   if (!openUrl || $("review").hidden) return;
@@ -165,23 +173,31 @@ function summary() {
   ply = r ? r.moves.length : 0; if (current()) graph.set(graphData(current())); ply = 0;
   if (failed.has(openUrl)) { tip.append(message("oops", el("h2", { textContent: "I couldn't review this one" }), el("button", { textContent: "Try again", onclick: () => openGame(openUrl) }))); return; }
   if (!r) { tip.append(message("think", el("h2", { textContent: "Give me a few seconds" }), el("p", { textContent: "I'm going over every move in this game." }), el("div", { className: "bar" }, el("i", { style: `width:${Math.round(pct * 100)}%` })))); return; }
-  tip.append(message(r.result === "win" ? "happy" : "calm", el("h2", { textContent: r.lesson.title }), el("p", { textContent: r.lesson.body })));
+  const lesson = takeaway(studied(), r, focus());
+  tip.append(message(r.result === "win" ? "happy" : "calm", el("h2", { textContent: lesson.title }), el("p", { textContent: lesson.body })));
   if (r.moves.length) tip.append(el("div", { className: "row" }, el("button", { className: "primary big", textContent: "Start review", onclick: () => go(1) }),
     ...(r.mistakes.length ? [el("button", { textContent: r.mistakes.length === 1 ? "Retry my mistake" : "Retry my mistakes", onclick: () => openMoment(0) })] : [])));
   if (r.bookEnd && !r.short) {
     const m = r.moves[r.bookEnd], no = i => Math.floor(i / 2) + 1;
     tip.append(el("p", { className: "sub", textContent: `Book moves through move ${no(r.bookEnd - 1)}.` + (m ? ` ${m.color === r.color ? "You" : g.opponent} left the book first, with ${m.san}.` : "") }));
   }
+  if (r.mistakes.length && !r.short) s.append(el("section", { className: "moments" }, el("h2", { textContent: "Your moments to learn from" }),
+    ...ranked(r).slice(0, 5).map(m => el("button", { onclick: () => go(m.ply + 1) }, badge(r.grades[m.ply]),
+      el("span", {}, el("strong", { textContent: `Move ${m.no}: ${HABITS[habitOf(m).key].name}` }), el("span", { className: "sub", textContent: recurrence(studied(), m, r) || "First time in these games" })), el("span", { textContent: "›", ariaHidden: "true" })))));
   const n = (who, ...k) => k.reduce((t, x) => t + (r.counts[who][x] || 0), 0);
   const tr = (cells, cls = "") => el("tr", { className: cls }, ...cells);
   if (!r.short) s.append(el("table", { className: "cmp" },
     el("thead", {}, tr([el("th", { textContent: "" }), el("th", { textContent: "You" }), el("th", { textContent: g.opponent })])),
     el("tbody", {}, tr([el("th", { textContent: "Accuracy (our estimate)" }), el("td", { textContent: r.accuracy ?? "–" }), el("td", { textContent: r.oppAccuracy ?? "–" })], "big"),
       ...[["brilliant"], ["great"], ["best"], ["good", "excellent", "forced"], ["book"], ["tricky"], ["inaccuracy"], ["mistake"], ["miss"], ["blunder"]].map(k => tr([el("th", {}, badge(k[0]), GRADE[k[0]][0]), el("td", { textContent: n("me", ...k) }), el("td", { textContent: n("opp", ...k) })])))));
-  const q = `Please coach me on this chess game. I was ${r.color === "w" ? "White" : "Black"} and I ${{ win: "won", loss: "lost", draw: "drew" }[r.result]}. Moves: ${pgnText(r)}. Stockfish says my costliest moves were: ${ranked(r).map(m => `${m.no}${m.color === "w" ? "." : "..."} ${m.san} (better was ${m.bestSan})`).join(", ") || "none"}. Explain in plain language what I should learn from it.`;
+  const q = `Please coach me on this chess game. I was ${r.color === "w" ? "White" : "Black"} and I ${{ win: "won", loss: "lost", draw: "drew" }[r.result]}. Moves: ${pgnText(r)}. Stockfish says my costliest moves were: ${ranked(r).map(m => `${m.no}${m.color === "w" ? "." : "..."} ${m.san} (better was ${m.bestSan})`).join(", ") || "none"}. ${aboutMe()}Explain in plain language, without chess jargon, what I should learn from it and how it fits my usual habits.`;
   s.append(el("div", { className: "row" }, el("a", { className: "btn", textContent: "Ask Claude about this game", target: "_blank", rel: "noopener", href: "https://claude.ai/new?q=" + encodeURIComponent(q) }),
     ...(r.url.startsWith("https://www.chess.com/") ? [el("a", { className: "btn", textContent: "Open on chess.com", target: "_blank", rel: "noopener", href: r.url })] : [])));
 }
+const aboutMe = () => {
+  const s = studied(), known = [...s.habits.slice(0, 3).map(h => `${HABITS[h.key].name.toLowerCase()} (in ${h.games} of ${s.games.length} games)`)].join(", "), more = portrait(s).slice(0, 4).map(f => f.title.toLowerCase()).join("; ");
+  return known ? `For context, my most common mistakes lately: ${known}.${more ? ` Also true of me: ${more}.` : ""} ` : "";
+};
 const pgnText = r => r.moves.map((m, i) => (m.color === "w" ? `${Math.floor(i / 2) + 1}. ` : "") + m.san).join(" ");
 const ranked = r => [...r.mistakes].sort((a, b) => b.drop - a.drop).slice(0, 5).sort((a, b) => a.ply - b.ply);
 
@@ -202,12 +218,13 @@ function step(fresh = false) {
   if (best) {
     const at = line[bestAt];
     board.set({ fen: at.fen, flip, last: at.uci, win: r.win[i], arrows: bestAt ? [] : [{ uci: at.uci, kind: "best" }], badge: bestAt ? null : { sq: at.uci.slice(2, 4), grade: "best", sym: GRADE.best[1] } });
-    say("best", grade === "book" ? `${line[0].san} is the engine's pick` : `${line[0].san} was the best move`, note.better || "The engine likes this move most here.", null, "happy");
+    say("best", grade === "book" ? `${line[0].san} is the strongest move` : `${line[0].san} was the best move`, note.better || "It keeps more of your chances than the move played.", null, "happy");
   } else {
     board.set({ fen: mv.fen, flip, last: mv.uci, win: r.win[ply], badge: { sq: mv.uci.slice(2, 4), grade, sym: GRADE[grade][1] } });
     say(grade, mv.san.endsWith("#") ? `${mv.san} is checkmate` : `${mv.san} ${GRADE[grade][2]}`, (mv.san.endsWith("#") ? "" : react(grade, mine, i >> 1)) + note.text, r.win[ply], mv.san.endsWith("#") ? (mine ? "wow" : "oops") : mine ? MOOD[grade] : ["blunder", "mistake", "miss"].includes(grade) ? "wow" : "calm");
     if (grade === "brilliant" && fresh) play("brilliant");
   }
+  habitBox(r, i, m);
   $("bestbtn").disabled = isBest; $("bestbtn").setAttribute("aria-pressed", best); $("bestbtn").textContent = best ? (mine ? "My move" : "Their move") : "Best";
   $("retry").hidden = !m; $("steps").className = m ? "" : "nr"; $("prev").disabled = ply <= 1; $("next").textContent = ply === r.moves.length ? "Finish" : "Next";
   $("line").hidden = !best;
@@ -216,6 +233,18 @@ function step(fresh = false) {
   $("opening").firstElementChild.className = "cb g-book";
   $("skip").disabled = !r.mistakes.some(x => x.ply >= ply);
   graph.set(graphData(r)); moveList(r);
+}
+// Below the buttons, so it never pushes Next out from under a tapping thumb.
+function habitBox(r, i, m) {
+  const box = $("habit"), praise = !m && r.moves[i].color === r.color && !best ? kept(r, i, focus()) : "";
+  box.hidden = !(m || praise); if (box.hidden) return;
+  if (!m) return box.replaceChildren(el("div", {}, el("p", { textContent: praise })));
+  const h = HABITS[habitOf(m).key], s = studied(), past = earlier(s, m, r)[0], n = recurrence(s, m, r), here = { url: openUrl, ply };
+  box.replaceChildren(el("div", {}, el("p", { className: "sub", textContent: h.name + (n ? `. ${n}.` : "") }), el("p", { className: "ask", textContent: h.ask })),
+    ...(past ? [el("button", { textContent: "See last time", onclick: () => {
+      openGame(past.r.url); go(past.m.ply + 1);
+      toast(`Move ${past.m.no} against ${past.r.opponent}: the same habit.`, "Go back", () => { openGame(here.url); go(here.ply); });
+    } })] : []));
 }
 const bud = avatar("calm"); $("cbud").append(bud);
 function say(grade, head, text, win, mood) {
@@ -264,7 +293,7 @@ function openMoment(i, one) {
   const r = report(), all = ranked(r), m = one || all[i]; if (!m) return browse();
   if (one) returnTo = one.ply + 1; else if (i === 0) returnTo = null;
   leave(); mode = "drill"; moment = i; show();
-  drill.open(m, { context: one ? `Move ${m.no}` : `Move ${m.no}, mistake ${i + 1} of ${all.length}` });
+  drill.open(m, { habit: HABITS[habitOf(m).key], context: one ? `Move ${m.no}` : `Move ${m.no}, mistake ${i + 1} of ${all.length}` });
   if (wide.matches) return; scrollTo(0, 0);
 }
 function nextMoment() { if (moment < 0) { browse(); if (mode === "walk") go(ply + 1); } else openMoment(moment + 1); }

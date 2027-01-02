@@ -3,6 +3,7 @@ import { message, setMood } from "./buddy.js";
 import { play } from "./sound.js";
 import { Board } from "./board.js";
 import { Chess } from "./vendor/chess.js";
+import { HABITS, habitOf } from "./coach.js";
 
 const el = (tag, props = {}, ...kids) => {
   const n = Object.assign(document.createElement(tag), props);
@@ -31,12 +32,17 @@ export function progress(mistakes) {
   return { total: mistakes.length, due: due(mistakes).length, solved: mistakes.filter(m => store[m.id]?.box > 0).length };
 }
 
+// A small daily set feels doable; the full pile doesn't.
+const SET = 6, TODAY = "chess-coach:today", day = () => new Date().toDateString();
+const doneToday = () => { try { const t = JSON.parse(localStorage.getItem(TODAY)); return t?.day === day() ? t.n : 0; } catch { return 0; } };
+const countToday = () => { try { localStorage.setItem(TODAY, JSON.stringify({ day: day(), n: doneToday() + 1 })); } catch { /* as above */ } };
+
 /* ---------- one drill ---------- */
 function question(m) {
   return `I'm a casual chess player reviewing a finished game. In this position (FEN: ${m.fen}) I was ${m.color === "w" ? "White" : "Black"} and played ${m.san}. ` +
-    `The engine prefers ${m.bestSan}${m.line.length > 1 ? ` (its line: ${m.line.map(x => x.san).join(" ")})` : ""}. ` +
+    `A stronger move was ${m.bestSan}${m.line.length > 1 ? ` (the main line: ${m.line.map(x => x.san).join(" ")})` : ""}. ` +
     (m.refute.length > 1 ? `After my move it expects ${m.refute.slice(1).map(x => x.san).join(" ")}. ` : "") +
-    `My winning chances went from about ${m.before}% to ${m.after}%. Can you explain in plain language why ${m.bestSan} is better, and what I should have noticed?`;
+    `My winning chances went from about ${m.before}% to ${m.after}%. Can you explain in plain language why ${m.bestSan} is better, and what I should have noticed? This kind of mistake keeps coming up for me: ${HABITS[habitOf(m).key].name.toLowerCase()}. What should I check before each move to catch it?`;
 }
 
 export class Drill {
@@ -51,9 +57,9 @@ export class Drill {
     };
   }
 
-  open(m, { context = "" } = {}) {
+  open(m, { context = "", habit = HABITS[habitOf(m).key] } = {}) {
     this.close();
-    Object.assign(this, { m, done: false, failed: false, hint: null });
+    Object.assign(this, { m, habit, nudged: false, done: false, failed: false, hint: null });
     document.addEventListener("keydown", this.keys);
     this.fb = el("p", { className: "drill-fb" });
     this.fb.setAttribute("role", "status");
@@ -88,7 +94,9 @@ export class Drill {
   }
   miss() { if (!this.failed) { this.failed = true; record(this.m, false); } }
 
+  // The first hint is the question to ask, which is the skill being trained, so it doesn't count against you.
   giveHint() {
+    if (!this.nudged) { this.nudged = true; this.hintBtn.textContent = "Another hint"; return this.say(`Ask yourself: ${this.habit.ask}`); }
     this.miss();
     this.hint = this.m.best.slice(0, 2);
     this.hintBtn.disabled = true;
@@ -100,11 +108,11 @@ export class Drill {
     if (!m || this.done) return;
     if (m.good.includes(uci)) {
       if (!this.failed) record(m, true);
-      this.say(uci === m.best ? `Yes, ${m.bestSan} is the engine's top move.` : `Good move. The engine rates it about as highly as ${m.bestSan}.`, "good");
+      this.say(uci === m.best ? `Yes, ${m.bestSan} is the best move.` : `Good move. It's about as strong as ${m.bestSan}.`, "good");
       return this.reveal();
     }
     this.miss();
-    this.say(uci === m.uci ? "That's the move from the game. Look for something stronger." : "The engine sees something stronger. Try again.", "bad");
+    this.say(uci === m.uci ? "That's the move from the game. Look for something stronger." : "There's something stronger. Try again.", "bad");
     this.ask();
   }
 
@@ -112,8 +120,8 @@ export class Drill {
     const m = this.m;
     this.done = true;
     this.tools.remove();
-    if (!this.fb.textContent) this.say(`The engine's move is ${m.bestSan}.`);
-    this.fb.after(el("p", { textContent: m.why }));
+    if (!this.fb.textContent) this.say(`The best move is ${m.bestSan}.`);
+    this.fb.after(el("p", { textContent: m.why }), el("p", { className: "sub", textContent: "Ask yourself next time" }), el("p", { className: "ask", textContent: this.habit.ask }));
     this.chips = { line: [], refute: [] };
     const link = el("a", { className: "btn", target: "_blank", rel: "noopener", textContent: "Ask Claude", href: "https://claude.ai/new?q=" + encodeURIComponent(question(m)) });
     const copy = el("button", { type: "button", textContent: "Copy question", onclick: () => this.copy(copy) });
@@ -181,7 +189,7 @@ export class Drill {
 }
 
 /* ---------- the Practice screen ---------- */
-export function mountPractice(host, { getReviews, playFrom }) {
+export function mountPractice(host, { getReviews, getFocus = () => null, playFrom }) {
   const boardHost = el("div", { className: "practice-board" }), panel = el("div");
   const filter = el("select", { id: "practice-kind", ariaLabel: "Which mistakes to practice" });
   const status = el("p", { className: "sub" }), empty = el("div", { className: "card stack", hidden: true });
@@ -191,27 +199,30 @@ export function mountPractice(host, { getReviews, playFrom }) {
   const board = new Board(boardHost);
   let kind = "all", current = null, clock = 0;
   const shown = new Map(); // id -> order last shown, so skipped and missed ones go to the back
-  const drill = new Drill(board, panel, { onSolved: update, onNext: next, nextLabel: "Next position", onPlay: fen => playFrom(fen) });
+  const drill = new Drill(board, panel, { onSolved: () => { countToday(); update(); }, onNext: next, nextLabel: "Next position", onPlay: fen => playFrom(fen) });
   filter.onchange = () => setKind(filter.value);
 
   const all = () => getReviews().flatMap(r => r.mistakes.map(m => ({ m, r })));
-  const pool = list => list.filter(x => kind === "all" || x.m.kind === kind);
+  const pool = list => list.filter(x => kind === "all" || habitOf(x.m).key === kind);
 
   function update() {
     const list = all(), counts = {};
-    for (const { m } of list) counts[m.kind] = (counts[m.kind] || 0) + 1;
+    for (const { m } of list) { const k = habitOf(m).key; counts[k] = (counts[k] || 0) + 1; }
     if (kind !== "all" && !counts[kind]) counts[kind] = 0;
-    const opts = [["all", `All mistakes (${list.length})`], ...Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, `${k} (${n})`])];
+    const opts = [["all", `All mistakes (${list.length})`], ...Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, `${HABITS[k].name} (${n})`])];
     filter.replaceChildren(...opts.map(([value, textContent]) => el("option", { value, textContent })));
     filter.value = kind;
     const p = progress(pool(list).map(x => x.m));
-    status.textContent = `${p.due} of ${plural(p.total, "position")} left today. Solve one first try and it comes back after 1, 3, 7, then 21 days.`;
+    const did = doneToday();
+    status.textContent = (did < SET ? `${did} of ${SET} done today.` : did === SET ? "That's today's set done. Stop here, or keep going if it's fun." : `${did} done today. Nice extra work.`)
+      + ` ${plural(p.due, "position")} ready in all. The ones you miss come back sooner.`;
   }
 
   function next() {
+    const mine = getFocus()?.key, first = x => habitOf(x.m).key === mine ? 1 : 0;
     const list = all(), ready = new Set(due(pool(list).map(x => x.m)).map(m => m.id));
     const pick = pool(list).filter(x => ready.has(x.m.id))
-      .sort((a, b) => (shown.get(a.m.id) || 0) - (shown.get(b.m.id) || 0) || b.m.drop - a.m.drop)[0];
+      .sort((a, b) => (shown.get(a.m.id) || 0) - (shown.get(b.m.id) || 0) || first(b) - first(a) || b.m.drop - a.m.drop)[0];
     current = pick?.m ?? null;
     update();
     empty.hidden = !!pick; wrap.hidden = !pick;

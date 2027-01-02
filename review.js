@@ -7,9 +7,21 @@ const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 export const NAME = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
 const SCAN = "nodes 80000", DEEP = "nodes 800000", CHECK = "nodes 300000", LIGHT = "nodes 200000";
 export const MISTAKE = 10, BLUNDER = 20; // points of winning chances
-export const VERSION = 10;
+export const VERSION = 11;
 // Brings a saved review up to date without running the engine again, or returns null if it has to be redone.
-export const upgrade = r => r.v === VERSION ? r : r.v === 9 ? Object.assign(addBook(r), { v: VERSION }) : null;
+export function upgrade(r) {
+  if (r.v === VERSION) return r;
+  if (r.v !== 9 && r.v !== 10) return null;
+  return Object.assign(settle(r.v === 9 ? addBook(r) : r), { v: VERSION });
+}
+// Parts of the game and the opening's short name, read off the finished review.
+function settle(r) {
+  r.phases = {};
+  r.moves.forEach((m, i) => { if (m.color === r.color) { const p = phaseOf(i ? r.moves[i - 1].fen : r.start); r.phases[p] = (r.phases[p] || 0) + 1; } });
+  for (const m of r.mistakes) m.phase = phaseOf(m.fen);
+  r.opening = r.names.at(-1)?.split(":")[0] || r.opening;
+  return r;
+}
 
 const cp = l => l.mate !== undefined ? (l.mate > 0 ? 10000 - l.mate : -10000 - l.mate) : l.cp;
 // Lichess's published curve from engine score to winning chances.
@@ -38,10 +50,11 @@ function swing(line, color, plies) {
 }
 function phaseOf(fen) {
   const f = fen.split(" ");
-  if ((f[0].match(/[nbrq]/gi) || []).length <= 6) return "Endgame";
+  // With queens on, it only counts as an endgame once almost everything else is gone.
+  if ((f[0].match(/[nbrq]/gi) || []).length <= (/q/i.test(f[0]) ? 4 : 6)) return "Endgame";
   return +f[5] <= 10 ? "Opening" : "Middlegame";
 }
-const pts = n => n === 1 ? "a pawn" : n <= 3 ? `about ${n} points of material` : n <= 5 ? `${n} points of material (roughly a rook)` : `${n} points of material`;
+const pts = n => n === 1 ? "a pawn" : n <= 3 ? `about ${n} points of material` : n === 5 ? "5 points of material (the value of a rook)" : `${n} points of material`;
 
 function explain(m, before, bestLine, refute, lost, lostLong, gain) {
   const him = m.color === "w" ? "Black" : "White", b0 = bestLine[0], r = refute[1];
@@ -191,7 +204,7 @@ export async function reviewGame(raw, user, pool, prio, onProgress = () => {}) {
       best: lineOf(fens[i], out.lines[i] || [], 8), reply: lineOf(m.fen, out.lines[i + 1] || [], 8), gap: gaps[i], mistake: k || null, sac,
       last: i ? { to: moves[i - 1].uci.slice(2, 4), captured: h[i - 1].captured ?? null } : null });
   });
-  addBook(out);
+  settle(addBook(out));
   out.lesson = lessonOf(out);
   onProgress(1, out);
   return out;

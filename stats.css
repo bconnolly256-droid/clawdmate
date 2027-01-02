@@ -32,3 +32,13 @@
 .pg h3{margin-top:14px}
 @media(max-width:560px){.gl li button{gap:4px 10px;padding:10px 12px}.gl .open span,.gl .acc .sub{display:none}.pg .tiles b{font-size:21px}.pg .tiles strong{font-size:14px}.pg .tiles{padding:16px 12px}}
 @media(max-width:760px){.pg .cols{columns:1}}
+.dots{display:flex;gap:5px;margin-bottom:6px}.dots i{flex:0 1 22px;height:22px;border-radius:5px;border:2px solid var(--line)}
+.dots .hit{background:var(--warn);border-color:var(--warn)}.dots .new{position:relative;margin-bottom:5px}.dots .new::after{content:"";position:absolute;inset:auto -2px -8px;height:3px;border-radius:2px;background:var(--focus)}
+.egs{display:grid;margin-top:6px}.egs button{width:100%;justify-content:flex-start;text-align:start;gap:12px;border:0;border-top:1px solid var(--line);border-radius:0;background:none;padding:10px 2px;font-weight:400}
+.egs button:first-child{border-top:0}.egs button>span:first-child{flex:1;display:grid;overflow-wrap:anywhere}.egs strong{font-weight:600}
+.said{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:12px}.said li{display:grid}.said strong{font-size:14px;color:var(--warn)}.said .up strong{color:var(--best)}
+.pg .habits details{border-top:1px solid var(--line)}.pg .habits h2{margin-bottom:8px}
+.pg .habits summary{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:10px 0;list-style:none}.pg .habits summary::-webkit-details-marker{display:none}
+.pg .habits summary i{grid-column:1/-1;height:8px}.pg .habits summary i::before{content:"";display:block;height:100%;width:var(--w);min-width:2px;background:var(--focus);border-radius:0 4px 4px 0}
+.pg .habits .stack{padding:4px 0 16px}
+.facts{display:grid;gap:10px}.say>.facts{margin-top:14px}.facts h3{font-size:14px;color:var(--warn)}.facts.up h3{color:var(--best)}.facts strong{font-weight:650}

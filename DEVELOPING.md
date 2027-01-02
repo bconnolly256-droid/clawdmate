@@ -22,14 +22,14 @@ practice.js  (owner: practice)
   export class Drill { constructor(board, panelHost, {onSolved(mistake, firstTry), onNext, nextLabel, onPlay(fen)}); open(mistake, {context}); close() }
       // "find the better move" for ONE mistake. Used by the Review screen and by Practice. context: a line of text such as "Move 14 against bob".
   export function due(mistakes) / record(mistake, ok) / progress(mistakes)   // spaced repetition, localStorage, keyed by mistake.id
-  export function mountPractice(host, {getReviews, playFrom(fen)}) -> { refresh() }
+  export function mountPractice(host, {getReviews, getFocus, playFrom(fen)}) -> { refresh(), setKind(habitKey) }
 
 play.js  (owner: practice)
   export class PlayOn { constructor(board, panelHost, {rating, onExit}); open(fen); close() }   // play out a position against Stockfish, near the user's level
 
 stats.js  (owner: stats)
   export function mountGames(host, {onOpen(url)}) -> { set({games, reviews, busyUrl}) }  // games: raw chess.com objects, newest first; reviews: Map url -> Review
-  export function mountProgress(host, {onPractice(kind)}) -> { set({reviews, total}) }   // reviews: array of Review, newest first; total: how many are queued
+  export function mountProgress(host, {onPractice(key), onSee(url, ply), onFocus(key)}) -> { set({reviews, total, focus}) }   // reviews: array of Review, newest first; total: how many are queued
 
 app.js, index.html, store.js  (owner: main)  -> loading games, review queue, Review screen, navigation
 
@@ -60,4 +60,16 @@ stats.js  mountGames.set() may now get 100+ games, of which only some are review
 book.js  lookup(fen) -> undefined (not book) | "" (book, unnamed position) | opening name.  addBook(review) runs last in reviewGame(), needs no engine,
   and sets grade "book", names[i] (the opening's name so far) and bookEnd (plies until the last book position). Moves that lose 10+ points keep their bad grade.
 openings.js is generated: python tools/openings.py FOLDER_WITH_LICHESS_TSV_FILES
-upgrade(review) in review.js turns saved version 9 reviews into version 10 without re-running the engine.
+upgrade(review) in review.js brings saved reviews up to date without re-running the engine (9: book moves, 10: parts of the game and opening names).
+
+# Coaching across games
+The point of the app is to help the player improve, not to recite engine moves: name the habit, give them a question to ask at the board, show where it happened before.
+coach.js reads saved reviews only (no engine, no new saved fields, so a change here needs no VERSION bump).
+  HABITS[key] = {name, title, ask, how}. habitOf(mistake) -> {key, piece}: what led to it (moved into danger, ignored a threat, unguarded something...), finer than mistake.kind.
+  study(reviews) -> {games, habits}: every habit with its hits, costliest first. Memoized.
+  focus = {key, since}, per user in localStorage. Set automatically after the first batch of reviews (8+ games); the player can change it on Progress. since splits games into before/after, so progressOn() can say whether it's working.
+  portrait(study) -> [{good, size, title, text}]: strengths and weak spots, each counted from the games and left out when there's too little data.
+Anything that says "better" or "worse" needs a fair number of games on both sides; keep it that way.
+
+# Phones
+style.css sets touch-action: manipulation on everything, which stops fast taps from zooming. Don't add maximum-scale or user-scalable=no: pinch zoom has to keep working.
