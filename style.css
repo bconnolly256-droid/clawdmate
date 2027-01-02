@@ -1,4 +1,5 @@
-:root{color-scheme:light dark;
+/* Always dark. The light values are kept: "light dark" here would follow the phone's setting again. */
+:root{color-scheme:dark;
 --bg:light-dark(#f3f3f0,#161719);--card:light-dark(#ffffff,#202225);--ink:light-dark(#1a1b1d,#f0f0ee);--ink2:light-dark(#5d6065,#a6a9ae);--line:light-dark(#dcdcd6,#34373b);
 --sq-l:light-dark(#ebe6d8,#cfcabb);--sq-d:light-dark(#7390a3,#5b7789);--mark:#f0c33c;
 --best:light-dark(#0b7a63,#45c2a4);--bad:light-dark(#c0301c,#ff8370);--warn:light-dark(#a85f00,#f0a64a);--focus:light-dark(#1f66c1,#7db4ff);

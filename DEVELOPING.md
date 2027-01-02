@@ -2,7 +2,7 @@
 
 Shared rules
 - Use the tokens and base classes in style.css; put a module's own CSS in its own file (board.css, practice.css, stats.css). Don't edit files you don't own.
-- Layout must work from 340px to 1400px wide, light and dark, touch and keyboard. 44px targets.
+- Layout must work from 340px to 1400px wide, touch and keyboard. The app is always dark (color-scheme in style.css). 44px targets.
 - Names and any text from chess.com go in with textContent or esc(); links only if they start with https://www.chess.com/.
 - Plain words, sentence case, no emoji, no invented facts. The user is a casual player.
 - `Review` and `Mistake` are the objects reviewGame() builds in review.js. Win chances (`win`, `before`, `after`) are 0-100 from the USER's side.
