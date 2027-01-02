@@ -73,3 +73,7 @@ Anything that says "better" or "worse" needs a fair number of games on both side
 
 # Phones
 style.css sets touch-action: manipulation on everything, which stops fast taps from zooming. Don't add maximum-scale or user-scalable=no: pinch zoom has to keep working.
+
+# The little guy
+buddy.js + buddy.css own how he looks and moves; the screens only call avatar(mood), setMood(e, mood), act(e, name) and look(e, x, y).
+Moods: happy, calm, wow, sly, oops, think, sleepy. Acts: cheer, dance, hop, wave, nod, shake, wince. He never moves the layout, never blocks a tap, and holds still under prefers-reduced-motion.

@@ -34,6 +34,11 @@ export function message(mood, ...kids) {
   return row;
 }
 
+// Plays one short action: "cheer", "dance", "hop", "wave", "nod", "shake", "wince". Unknown names do nothing.
+export function act(e, name) {}
+// Points the eyes: x and y from -1 to 1 (0, 1 looks down at the board). No arguments looks straight ahead again.
+export function look(e, x = 0, y = 0) {}
+
 export const MOOD = { brilliant: "wow", great: "wow", best: "happy", excellent: "happy", good: "calm", book: "happy", forced: "calm", tricky: "sly", inaccuracy: "think", mistake: "oops", miss: "oops", blunder: "oops" };
 // A short reaction before the facts. Quiet moves mostly get none, so it doesn't wear thin.
 const YOU = {
