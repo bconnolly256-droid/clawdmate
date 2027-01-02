@@ -33,7 +33,7 @@ export function mountHome(host, { onReview, onSee, onPractice, onProgress }) {
   const root = el("div", "home", el("div", "h-now", bubble, mainBox),
     el("div", "h-you", gameBox, styleBox, pastBox, button("all", "h-all", () => onProgress(), "See all the details")));
   const shown = new Map(), open = new Set(); // part -> what it shows now; mistakes that are folded open
-  let state = null, told = null, held = false, timer = 0, waiting = false;
+  let state = null, told = null, held = false, down = false, timer = 0, waiting = false;
   host.append(root);
 
   // Each part is redrawn on its own, and only when it would look different.
@@ -46,8 +46,8 @@ export function mountHome(host, { onReview, onSee, onPractice, onProgress }) {
     if (key) [...box.querySelectorAll("[data-k]")].find(b => b.dataset.k === key)?.focus({ preventScroll: true });
   }
   // Nothing moves while a finger is down, or in the moment after it lifts.
-  root.addEventListener("pointerdown", () => { held = true; clearTimeout(timer); });
-  for (const t of ["pointerup", "pointercancel"]) addEventListener(t, () => { if (held) { clearTimeout(timer); timer = setTimeout(() => { held = false; if (waiting) draw(); }, 400); } });
+  root.addEventListener("pointerdown", () => { held = down = true; clearTimeout(timer); });
+  for (const t of ["pointerup", "pointercancel"]) addEventListener(t, () => { if (down) { down = false; clearTimeout(timer); timer = setTimeout(() => { held = false; if (waiting) draw(); }, 400); } });
 
   // One reaction per piece of news, once he's really on screen. On later visits he just waves hello.
   let cue = "";

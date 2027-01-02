@@ -73,7 +73,7 @@ siteAccuracy is chess.com's own number, there only if the player ran Game Review
 The point of the app is to help the player improve, not to recite engine moves: name the habit, give them a question to ask at the board, show where it happened before.
 coach.js reads saved reviews only (no engine, no new saved fields, so a change here needs no VERSION bump).
   HABITS[key] = {name, title, ask, how}. habitOf(mistake) -> {key, piece}: what led to it (moved into danger, ignored a threat, unguarded something...), finer than mistake.kind.
-  study(reviews) -> {games, habits}: every habit with its hits, costliest first. Memoized.
+  study(reviews) -> {games, habits}: every habit with its hits, highest weight first: cost, with recent games counting more, one awful game capped, and mistakes in already decided games counting a quarter. Memoized.
   focus = {key, since}, per user in localStorage. Set automatically after the first batch of reviews (8+ games); the player can change it on Progress. since splits games into before/after, so progressOn() can say whether it's working.
   portrait(study) -> [{good, size, title, text}]: strengths and weak spots, each counted from the games and left out when there's too little data.
 Anything that says "better" or "worse" needs a fair number of games on both sides; keep it that way.

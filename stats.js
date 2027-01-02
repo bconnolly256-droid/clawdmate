@@ -166,7 +166,7 @@ export function mountProgress(host, { onPractice, onSee, onFocus }) {
         : `Since you started on this: ${often(p.now)}. Before: ${often(p.was)}.${p.verdict === "early" ? " Too early to call." : " About the same so far."}`;
       const go = button("Practice these", "primary", () => onPractice(active.key)); go.id = "practice-kind"; go.disabled = !h.hits.length;
       out.push(el("section", "card focus", el("span", "sub", "Your focus"), el("h1", "", H.title),
-        el("p", "", `${H.name} came up in ${h.games} of your last ${n(N, "game")}${top && N > 1 && h.games > 1 ? " and has cost you more than any other habit" : ""}. ${common(h).join(" ")}`),
+        el("p", "", `${H.name} came up in ${h.games} of your last ${n(N, "game")}${top && N > 1 && h.games > 1 ? " and is the one most worth fixing right now" : ""}. ${common(h).join(" ")}`),
         el("div", "", el("p", "sub", "Ask yourself before every move"), el("p", "ask", H.ask)), el("p", "", H.how),
         el("div", "", dots, el("p", "sub", `Your last games, newest on the right. Filled means it happened.${p.now.n ? " Underlined games came after you started on this." : ""}`)),
         focus && el("p", "", verdict), N < 10 && el("p", "sub", `That's only ${n(N, "game")}, so treat this as a first look.`),
