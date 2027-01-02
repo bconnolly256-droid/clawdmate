@@ -115,6 +115,7 @@ export class PlayOn {
   }
 
   fail(token) {
+    shared?.then(x => x.e.w.terminate(), () => {}); shared = null; // the next try starts a new engine
     if (token !== this.turn || !this.root) return;
     this.thinking = false;
     setMood(this.bud, "oops");

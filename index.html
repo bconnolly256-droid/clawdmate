@@ -7,6 +7,8 @@
 <link rel="apple-touch-icon" href="icon-180.png"><link rel="manifest" href="manifest.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Clawdmate">
 <meta name="description" content="Reviews your finished chess.com games move by move, for free.">
+<!-- every module app.js loads, so they arrive together -->
+<link rel="modulepreload" href="app.js"><link rel="modulepreload" href="board.js"><link rel="modulepreload" href="practice.js"><link rel="modulepreload" href="play.js"><link rel="modulepreload" href="stats.js"><link rel="modulepreload" href="home.js"><link rel="modulepreload" href="memory.js"><link rel="modulepreload" href="engine.js"><link rel="modulepreload" href="buddy.js"><link rel="modulepreload" href="sound.js"><link rel="modulepreload" href="review.js"><link rel="modulepreload" href="coach.js"><link rel="modulepreload" href="store.js"><link rel="modulepreload" href="vendor/chess.js"><link rel="modulepreload" href="pieces.js"><link rel="modulepreload" href="commentary.js"><link rel="modulepreload" href="book.js"><link rel="modulepreload" href="openings.js">
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="board.css"><link rel="stylesheet" href="practice.css"><link rel="stylesheet" href="stats.css"><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="home.css"><link rel="stylesheet" href="buddy.css">
 </head><body>
 <header class="top"><strong class="brand"><span id="logo"></span>Clawdmate</strong><div class="acct"><button id="sound" class="icon"></button><button id="who" class="who" hidden></button></div></header>

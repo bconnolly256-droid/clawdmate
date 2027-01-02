@@ -68,18 +68,17 @@ async function start(name) {
     reviews.set(r.url, r); if (old) put(`r|${user}|${r.url}`, r);
   }
   await learn([...reviews.values()], user, me);
-  let fresh;
-  try { fresh = await fetchGames(user, want); put("g|" + user, fresh); }
-  catch (e) {
-    fresh = await get("g|" + user);
-    if (!fresh?.length) { user = null; throw e; }
-    toast(e.message + " Showing your saved games.", "Try again", refresh);
-  }
+  // Saved games show right away; chess.com is asked for newer ones after that.
+  let fresh = (await get("g|" + user))?.slice(0, want); const old = fresh?.length;
+  if (me !== session) return;
+  if (!old) { try { fresh = await fetchGames(user, want); put("g|" + user, fresh); } catch (e) { if (me === session) user = null; throw e; } }
   if (me !== session) return;
   if (!fresh.length) { user = null; throw new Friendly("That player has no finished standard games yet."); }
   games = fresh; hasMore = fresh.length >= want; local.set("chess-coach-user", user);
   $("welcome").hidden = true; $("nav").hidden = $("who").hidden = false; $("who").textContent = `${name} (change)`;
-  openGame(games[0].url); tab(); lists(); background(me);
+  openGame(games[0].url); tab(); lists();
+  if (old) await refresh(true);
+  if (me === session) background(me);
 }
 // His memory outlives the reviews: every finished review is added to what's already saved.
 async function learn(rs, who, me) {
@@ -103,19 +102,25 @@ async function more() {
   } catch (e) { toast(e instanceof Friendly ? e.message : "Couldn't load more games."); }
 }
 let checking = false;
-async function refresh() {
+async function refresh(first) {
   if (!user || checking || document.hidden) return;
   checking = true; const me = session;
   try {
     const fresh = await fetchGames(user, want);
-    if (me !== session || !fresh.length || fresh[0].url === games[0]?.url) return;
-    const watching = openUrl === games[0]?.url && mode === "report" && !$("review").hidden;
+    if (me !== session || !fresh.length) return;
+    if (fresh[0].url === games[0]?.url) {
+      // No new game, but chess.com may have added its accuracy to one since.
+      const by = new Map(fresh.map(g => [g.url, g]));
+      if (games.some(g => !g.accuracies && by.get(g.url)?.accuracies)) { games = games.map(g => by.get(g.url) || g); put("g|" + user, games); lists(); if (mode === "report") draw(); }
+      return;
+    }
+    const watching = openUrl === games[0]?.url && mode === "report" && (first === true || !$("review").hidden);
     games = fresh; put("g|" + user, fresh);
     const g = gameInfo(games[0], user);
-    if (watching) { openGame(g.url); toast(`New game loaded: ${words(g)}.`); }
+    if (watching) { openGame(g.url); if (first !== true) toast(`New game loaded: ${words(g)}.`); }
     else toast(`New game: ${words(g)}.`, "Review it", () => { openGame(g.url); location.hash = "review"; });
     lists(); background(me);
-  } catch (e) { if (!(e instanceof Friendly)) console.error(e); }
+  } catch (e) { if (!(e instanceof Friendly)) console.error(e); else if (first === true && me === session) toast(e.message + " Showing your saved games.", "Try again", () => refresh(true)); }
   finally { checking = false; }
 }
 document.addEventListener("visibilitychange", refresh); addEventListener("focus", refresh); setInterval(refresh, 45000);
@@ -168,7 +173,7 @@ const graphData = r => ({ win: r.win, marks: r.mistakes.map(m => ({ i: m.ply + 1
 function openGame(url) {
   leave(); openUrl = url; partial = null; pct = 0; mode = "report"; ply = 0; greet = true; failed.delete(url);
   if (!reviews.has(url)) review(url);
-  draw(); scrollTo(0, 0);
+  draw(); if (!$("review").hidden) scrollTo(0, 0);
 }
 function live(p) { partial = p; if (mode === "report") { $("tip").querySelector(".trek")?.style.setProperty("--p", Math.round(pct * 100) + "%"); graph.set(graphData(p)); } }
 
