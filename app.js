@@ -3,6 +3,7 @@ import { Drill, mountPractice, lookAt, doneToday, SET } from "./practice.js";
 import { PlayOn } from "./play.js";
 import { mountGames, mountProgress } from "./stats.js";
 import { mountHome, TOLD } from "./home.js";
+import { mountMenu } from "./menu.js";
 import { remember, profile } from "./memory.js";
 import { Pool } from "./engine.js";
 import { avatar, setMood, act, look, message, react, MOOD, BUDDY, soundButton } from "./buddy.js";
@@ -18,10 +19,8 @@ const pool = new Pool(phone ? 2 : Math.max(1, Math.min(8, (navigator.hardwareCon
 
 let user = null, session = 0, games = [], reviews = new Map(), jobs = new Map(), failed = new Map(), redone = new Set(), memory = null, openUrl = null, ply = 0, mode = "report", moment = -1, pct = 0, greet = false;
 
-// On wide screens the tabs sit in the header; on phones they stay at the bottom.
 const wide = matchMedia("(min-width:860px)");
-const placeNav = () => wide.matches ? document.querySelector(".top").insertBefore($("nav"), document.querySelector(".acct")) : document.body.append($("nav"));
-wide.onchange = placeNav; placeNav();
+mountMenu({ button: $("menubtn"), dialog: $("menu"), links: $("nav"), account: document.querySelector(".acct"), header: document.querySelector(".top"), wide });
 
 const bud = avatar("calm"), logo = avatar("calm"); $("cbud").append(bud);
 const board = new Board($("board"));
@@ -76,7 +75,7 @@ async function start(name) {
   if (me !== session) return;
   if (!fresh.length) { user = null; throw new Friendly("That player has no finished standard games yet."); }
   games = fresh; hasMore = fresh.length >= want; local.set("chess-coach-user", user);
-  $("welcome").hidden = true; $("nav").hidden = $("who").hidden = false; $("who").textContent = `${name} (change)`;
+  $("welcome").hidden = true; $("nav").hidden = $("who").hidden = $("menubtn").hidden = false; $("who").textContent = `${name} (change)`;
   openGame(games[0].url); tab(); lists();
   if (old) await refresh(true);
   if (me === session) background(me);
@@ -183,7 +182,7 @@ function show() {
   cue();
   const w = mode === "walk", rep = mode === "report", side = mode === "drill" || mode === "play";
   document.querySelector(".review").dataset.mode = mode;
-  $("intro").hidden = !rep; $("coach").hidden = !w; $("steps").hidden = !w; $("graph").hidden = side; $("sum").hidden = !rep; $("walk").hidden = !w; $("drill").hidden = !side;
+  $("intro").hidden = !rep; $("coach").hidden = !w; $("steps").hidden = $("rest").hidden = !w; $("graph").hidden = side; $("sum").hidden = !rep; $("walk").hidden = !w; $("drill").hidden = !side;
   if (!w) $("line").hidden = $("habit").hidden = true;
 }
 function draw() {
@@ -193,12 +192,18 @@ function draw() {
 }
 
 /* the summary you land on */
-let detail = false;
+// Folded parts stay the way you left them from one game to the next.
+const unfolded = new Set();
+function fold(key, title, ...kids) {
+  const d = el("details", { className: "rv-fold", open: unfolded.has(key) }, el("summary", { className: "rv-row", textContent: title }), ...kids);
+  d.ontoggle = () => unfolded[d.open ? "add" : "delete"](key);
+  return d;
+}
 function summary() {
   const raw = games.find(g => g.url === openUrl); if (!raw) return;
   const g = gameInfo(raw, user), r = report(), s = $("sum"), tip = $("tip");
   $("title").textContent = words(g);
-  $("meta").textContent = [new Date(g.end * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }), g.tc[0].toUpperCase() + g.tc.slice(1), r?.names.at(-1) || g.opening].join(" · ");
+  $("meta").textContent = [new Date(g.end * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }), g.tc[0].toUpperCase() + g.tc.slice(1), ...(r && !r.short ? [] : [r?.names.at(-1) || g.opening])].join(" · ");
   s.replaceChildren(); tip.replaceChildren();
   const end = r?.moves.at(-1);
   board.set({ fen: end ? end.fen : raw.fen, flip: g.color === "b", last: end?.uci ?? null, win: r ? r.win.at(-1) : null });
@@ -214,25 +219,23 @@ function summary() {
   tip.append(msg);
   // Once per visit, and only when it's really on screen: it can be redrawn or left again within the same frame.
   if (greet) requestAnimationFrame(() => { if (greet && msg.isConnected && mode === "report") { greet = false; act(msg.firstElementChild, local.get(TOLD) === r.url ? "nod" : won && steady ? "dance" : won || steady ? "cheer" : "nod"); } });
-  if (r.moves.length) tip.append(el("div", { className: "row" }, el("button", { className: "primary big", textContent: "Start review", onclick: () => go(1) }),
-    ...(r.mistakes.length ? [el("button", { textContent: r.mistakes.length === 1 ? "Retry my mistake" : "Retry my mistakes", onclick: () => openMoment(0) })] : [])));
-  if (r.bookEnd && !r.short) {
-    const m = r.moves[r.bookEnd], no = i => Math.floor(i / 2) + 1;
-    tip.append(el("p", { className: "sub", textContent: `Book moves through move ${no(r.bookEnd - 1)}.` + (m ? ` ${m.color === r.color ? "You" : g.opponent} left the book first, with ${m.san}.` : "") }));
-  }
+  if (r.moves.length) tip.append(el("button", { className: "primary", textContent: "Start review", onclick: () => go(1) }));
   if (r.mistakes.length && !r.short) s.append(el("section", { className: "moments" }, el("h2", { textContent: "Your moments to learn from" }),
     ...ranked(r).slice(0, 5).map(m => el("button", { onclick: () => go(m.ply + 1) }, badge(r.grades[m.ply]),
       el("span", {}, el("strong", { textContent: `Move ${m.no}: ${HABITS[habitOf(m).key].name}` }), el("span", { className: "sub", textContent: recurrence(studied(), m, r) || "First time in these games" })), el("span", { textContent: "›", ariaHidden: "true" })))));
+  if (r.mistakes.length) s.append(el("button", { textContent: r.mistakes.length === 1 ? "Retry my mistake" : "Retry my mistakes", onclick: () => openMoment(0) }));
   const n = (who, ...k) => k.reduce((t, x) => t + (r.counts[who][x] || 0), 0);
   const tr = (cells, cls = "") => el("tr", { className: cls }, ...cells);
   const site = g.siteAccuracy, counts = !r.short && el("table", { className: "cmp" },
     el("thead", {}, tr([el("th", { textContent: "" }), el("th", { textContent: "You" }), el("th", { textContent: g.opponent })])),
-    el("tbody", {}, tr([el("th", { textContent: site ? "Accuracy (from chess.com)" : "Accuracy (our estimate)" }), el("td", { textContent: site ? site.me.toFixed(1) : r.accuracy ?? "–" }), el("td", { textContent: site ? site.opp.toFixed(1) : r.oppAccuracy ?? "–" })], "big"),
-      ...[["brilliant"], ["great"], ["best"], ["good", "excellent", "forced"], ["book"], ["tricky"], ["inaccuracy"], ["mistake"], ["miss"], ["blunder"]].map(k => tr([el("th", {}, badge(k[0]), GRADE[k[0]][0]), el("td", { textContent: n("me", ...k) }), el("td", { textContent: n("opp", ...k) })]))));
-  if (counts) { const more = el("details", { className: "tally", open: detail }, el("summary", { textContent: "Accuracy and move counts" }), counts); more.ontoggle = () => { detail = more.open; }; s.append(more); }
+    el("tbody", {}, tr([el("th", {}, "Accuracy ", el("span", { className: "sub", textContent: site ? "from chess.com" : "our estimate" })), el("td", { textContent: site ? site.me.toFixed(1) : r.accuracy ?? "–" }), el("td", { textContent: site ? site.opp.toFixed(1) : r.oppAccuracy ?? "–" })], "big"),
+      ...[["brilliant"], ["great"], ["best"], ["good", "excellent", "forced"], ["book"], ["tricky"], ["inaccuracy"], ["mistake"], ["miss"], ["blunder"]].map(k => tr([el("th", {}, badge(k[0]), GRADE[k[0]][0]), ...["me", "opp"].map(who => el("td", { className: n(who, ...k) ? "" : "nil", textContent: n(who, ...k) }))]))));
+  const left = r.moves[r.bookEnd], no = i => Math.floor(i / 2) + 1;
+  if (!r.short) s.append(el("div", {}, fold("counts", "Accuracy and move counts", counts),
+    fold("opening", `Opening${/^Unknown/.test(r.opening) ? "" : `: ${r.opening}`}`, el("p", { textContent: r.names.at(-1) || g.opening }), ...(r.bookEnd ? [el("p", { className: "sub", textContent: `Book moves through move ${no(r.bookEnd - 1)}.` + (left ? ` ${left.color === r.color ? "You" : g.opponent} left the book first, with ${left.san}.` : "") })] : []))));
   const q = `Please coach me on this chess game. I was ${r.color === "w" ? "White" : "Black"} and I ${{ win: "won", loss: "lost", draw: "drew" }[r.result]}. Moves: ${pgnText(r)}. Stockfish says my costliest moves were: ${ranked(r).map(m => `${m.no}${m.color === "w" ? "." : "..."} ${m.san} (better was ${m.bestSan})`).join(", ") || "none"}. ${aboutMe()}Explain in plain language, without chess jargon, what I should learn from it and how it fits my usual habits.`;
-  s.append(el("div", { className: "row" }, el("a", { className: "btn", textContent: "Ask Claude about this game", target: "_blank", rel: "noopener", href: "https://claude.ai/new?q=" + encodeURIComponent(q) }),
-    ...(r.url.startsWith("https://www.chess.com/") ? [el("a", { className: "btn", textContent: "Open on chess.com", target: "_blank", rel: "noopener", href: r.url })] : [])));
+  s.append(el("div", { className: "asks" }, el("a", { className: "btn", textContent: "Ask Claude about this game", target: "_blank", rel: "noopener", href: "https://claude.ai/new?q=" + encodeURIComponent(q) }),
+    ...(r.url.startsWith("https://www.chess.com/") ? [el("a", { className: "btn rv-plain", textContent: "Open on chess.com", target: "_blank", rel: "noopener", href: r.url })] : [])));
 }
 const aboutMe = () => {
   const about = memory && profile(memory); if (about) return `For context, here is how I usually play: ${about} `;
@@ -261,17 +264,17 @@ let cueTimer, cued = 0;
 function cue(name) { clearTimeout(cueTimer); if (name) cueTimer = setTimeout(() => { cued = Date.now(); act(bud, name); }, 250); }
 function step(fresh = false) {
   cue();
-  const r = report(), i = ply - 1, mv = r.moves[i], grade = r.grades[i], note = r.notes[i], mine = mv.color === r.color, from = i ? r.moves[i - 1].fen : r.start;
+  const r = report(), i = ply - 1, mv = r.moves[i], grade = r.grades[i], mine = mv.color === r.color, from = i ? r.moves[i - 1].fen : r.start;
   const line = lineOf(from, r.lines[i] || [], 5), isBest = !line.length || line[0].uci === mv.uci, m = r.mistakes.find(x => x.ply === i);
   if (isBest) best = false;
   const flip = r.color === "b";
   if (best) {
     const at = line[bestAt];
     board.set({ fen: at.fen, flip, last: at.uci, win: r.win[i], arrows: bestAt ? [] : [{ uci: at.uci, kind: "best" }], badge: bestAt ? null : { sq: at.uci.slice(2, 4), grade: "best", sym: GRADE.best[1] } });
-    say("best", grade === "book" ? `${line[0].san} is the strongest move` : `${line[0].san} was the best move`, note.better || "It keeps more of your chances than the move played.", null, "happy");
+    say("best", ...tellBest(r, i, line[0].san), null, "happy");
   } else {
     board.set({ fen: mv.fen, flip, last: mv.uci, win: r.win[ply], badge: { sq: mv.uci.slice(2, 4), grade, sym: GRADE[grade][1] } });
-    say(grade, mv.san.endsWith("#") ? `${mv.san} is checkmate` : `${mv.san} ${GRADE[grade][2]}`, (mv.san.endsWith("#") ? "" : react(grade, mine, i >> 1)) + note.text, r.win[ply], mv.san.endsWith("#") ? (mine ? "wow" : "oops") : mine ? MOOD[grade] : ["blunder", "mistake", "miss"].includes(grade) ? "wow" : "calm");
+    say(grade, ...tell(r, i), r.win[ply], mv.san.endsWith("#") ? (mine ? "wow" : "oops") : mine ? MOOD[grade] : ["blunder", "mistake", "miss"].includes(grade) ? "wow" : "calm");
     if (grade === "brilliant" && fresh) play("brilliant");
   }
   lookAt(bud, board.sq[(best ? line[bestAt] : mv).uci.slice(2, 4)]);
@@ -283,15 +286,27 @@ function step(fresh = false) {
   $("opening").hidden = !r.names[i]; $("opening").lastElementChild.textContent = r.names[i];
   $("opening").firstElementChild.className = "cb g-book";
   $("skip").disabled = !r.mistakes.some(x => x.ply >= ply);
-  graph.set(graphData(r)); moveList(r);
+  graph.set(graphData(r)); moveList(r); room(r);
+}
+// What he says about a move, and about the best one: [headline, comment].
+const tell = (r, i) => { const { san, color } = r.moves[i], mate = san.endsWith("#"), g = r.grades[i]; return [`${san} ${mate ? "is checkmate" : GRADE[g][2]}`, (mate ? "" : react(g, color === r.color, i >> 1)) + r.notes[i].text]; };
+const tellBest = (r, i, san) => [`${san} ${r.grades[i] === "book" ? "is the strongest move" : "was the best move"}`, r.notes[i].better || "It keeps more of your chances than the move played."];
+// The bubble gets one height for the whole game, that of its longest comment, so the board and Next never move while tapping through.
+let roomFor = null;
+function room(r) {
+  const box = $("coach"), now = box.querySelector(".say"), width = now.offsetWidth; if (!width || roomFor?.r === r && roomFor.width === width) return;
+  const all = r.moves.flatMap((_, i) => [tell(r, i), ...(r.notes[i].better ? [tellBest(r, i, "Nbxd7+")] : [])]).sort((a, b) => b.join("").length - a.join("").length).slice(0, 12);
+  const tries = all.map(([head, text]) => { const t = now.cloneNode(true); t.style.cssText = `position:absolute;visibility:hidden;animation:none;width:${width}px`; t.querySelector("h2").textContent = head; t.querySelector("p").textContent = text; t.querySelector(".num").textContent = "100%"; return t; });
+  box.append(...tries); box.style.minHeight = Math.ceil(Math.max(...tries.map(t => t.getBoundingClientRect().height))) + "px"; tries.forEach(t => t.remove());
+  roomFor = { r, width };
 }
 // Below the buttons, so it never pushes Next out from under a tapping thumb.
 function habitBox(r, i, m) {
   const box = $("habit"), praise = !m && r.moves[i].color === r.color && !best ? kept(r, i, focus()) : "";
   box.hidden = !(m || praise); if (box.hidden) return;
-  if (!m) return box.replaceChildren(el("div", {}, el("p", { textContent: praise })));
+  if (!m) return box.replaceChildren(el("p", { textContent: praise }));
   const h = HABITS[habitOf(m).key], s = studied(), past = earlier(s, m, r)[0], n = recurrence(s, m, r), here = { url: openUrl, ply };
-  box.replaceChildren(el("div", {}, el("p", { className: "sub", textContent: h.name + (n ? `. ${n}.` : "") }), el("p", { className: "ask", textContent: h.ask })),
+  box.replaceChildren(el("p", { className: "sub", textContent: h.name + (n ? `. ${n}.` : "") }), el("p", { className: "ask", textContent: h.ask }),
     ...(past ? [el("button", { textContent: "See last time", onclick: () => {
       openGame(past.r.url); go(past.m.ply + 1);
       toast(`Move ${past.m.no} against ${past.r.opponent}: the same habit.`, "Go back", () => { openGame(here.url); go(here.ply); });
@@ -326,6 +341,7 @@ $("prev").onclick = () => go(ply - 1); $("next").onclick = () => go(ply + 1); $(
 $("retry").onclick = () => openMoment(-1, report().mistakes.find(m => m.ply === ply - 1));
 $("skip").onclick = () => { const m = report().mistakes.find(x => x.ply >= ply); if (m) go(m.ply + 1); };
 $("done").onclick = () => { mode = "report"; draw(); scrollTo(0, 0); };
+$("rest").onclick = () => { const on = document.querySelector(".review").classList.toggle("all"); $("rest").setAttribute("aria-expanded", on); if (on) moveList(report()); };
 function seek(i) { if (report() && (mode === "walk" || mode === "report")) go(Math.max(1, Math.min(report().moves.length, i))); }
 addEventListener("keydown", e => {
   if ($("review").hidden || !["walk", "report"].includes(mode) || !report() || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || e.target.closest?.("input,select,[role=slider],#board")) return;
@@ -353,7 +369,7 @@ $("back").onclick = browse;
 /* ---------- sign in ---------- */
 $("logo").append(logo); soundButton($("sound"));
 $("hello").append(message("happy", el("h1", { textContent: `Hi, I'm ${BUDDY}` }), el("p", { textContent: "Give me your chess.com username and I'll go through your games with you, move by move. No password needed." })));
-function welcome(msg = "") { cue(); if ($("welcome").hidden && !msg) act($("hello").querySelector(".bud"), "wave"); $("welcome").hidden = false; $("nav").hidden = $("who").hidden = true; for (const t of TABS) $(t).hidden = true; $("loginmsg").textContent = msg; $("go").disabled = false; $("go").textContent = "Load my games"; }
+function welcome(msg = "") { cue(); if ($("welcome").hidden && !msg) act($("hello").querySelector(".bud"), "wave"); $("welcome").hidden = false; $("nav").hidden = $("who").hidden = $("menubtn").hidden = true; for (const t of TABS) $(t).hidden = true; $("loginmsg").textContent = msg; $("go").disabled = false; $("go").textContent = "Load my games"; }
 $("login").onsubmit = async e => {
   e.preventDefault(); const name = $("user").value.trim();
   if (!/^[\w-]{2,40}$/.test(name)) return welcome("That doesn't look like a chess.com username.");

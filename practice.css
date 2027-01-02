@@ -4,9 +4,10 @@
 @media(min-width:820px){.practice{grid-template-columns:minmax(0,1.25fr) minmax(300px,1fr);gap:28px}}
 @media(max-width:819px){.practice-board{max-width:600px}}
 .drill-ask{font-size:24px;margin:2px 0 4px}
-.drill-fb{min-height:1.5em;font-weight:600}.drill-fb.good{color:var(--best)}.drill-fb.bad{color:var(--bad)}
+.drill-fb{font-weight:600}.say>.drill-fb:empty{margin:0}.drill-fb.good{color:var(--best)}.drill-fb.bad{color:var(--bad)}
 .drill-odds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 16px;margin:0}
 .drill-odds dt{font-size:14px;overflow-wrap:anywhere}.drill-odds dd{margin:0;font-size:28px;line-height:1.15;font-weight:650}
 .drill-odds .best{color:var(--best)}.drill-odds .bad{color:var(--bad)}.drill-odds p{grid-column:1/-1}
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-.chip{padding:6px 12px}.chip[aria-pressed=true]{border-color:var(--focus);box-shadow:inset 0 0 0 1px var(--focus)}
+.chips{display:flex;flex-wrap:wrap;gap:2px;margin:2px 0 0 -2px}
+.chip{padding:6px 10px;border-color:transparent;background:none;font-weight:500}.chip[aria-pressed=true]{background:var(--btn);color:var(--btn-ink)}
+.drill-result{display:grid;gap:6px}.drill-more{display:flex;flex-wrap:wrap;gap:0 16px}.drill-more .rv-plain{padding-inline:2px}

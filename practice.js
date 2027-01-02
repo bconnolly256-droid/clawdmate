@@ -10,6 +10,10 @@ const el = (tag, props = {}, ...kids) => {
   n.append(...kids.filter(k => k !== null && k !== undefined));
   return n;
 };
+// Borderless button: for anything that isn't the main thing to do.
+const plain = (textContent, onclick) => el("button", { type: "button", className: "rv-plain", textContent, onclick });
+// A part that's folded away until you ask for it.
+const fold = (title, ...kids) => el("details", { className: "rv-fold" }, el("summary", { className: "rv-row", textContent: title }), ...kids);
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 /* ---------- spaced repetition ---------- */
@@ -63,6 +67,7 @@ function question(m) {
     `My winning chances went from about ${m.before}% to ${m.after}%. Can you explain in plain language why ${m.bestSan} is better, and what I should have noticed? This kind of mistake keeps coming up for me: ${HABITS[habitOf(m).key].name.toLowerCase()}. What should I check before each move to catch it?`;
 }
 
+let unfolded = false; // the fold stays the way you left it from one position to the next
 export class Drill {
   constructor(board, panelHost, { onSolved, onNext, nextLabel = "Next", onPlay } = {}) {
     Object.assign(this, { board, host: panelHost, onSolved, onNext, nextLabel, onPlay, m: null });
@@ -82,15 +87,15 @@ export class Drill {
     this.fb = el("p", { className: "drill-fb" });
     this.fb.setAttribute("role", "status");
     this.hintBtn = el("button", { type: "button", textContent: "Hint", onclick: () => this.giveHint() });
-    this.showBtn = el("button", { type: "button", textContent: "Show me", onclick: () => { this.miss(); this.say(""); this.reveal(); } });
+    this.showBtn = plain("Show me", () => { this.miss(); this.say(""); this.reveal(); });
     const pace = m.lowTime ? " You were low on time." : m.rushed ? " You moved very quickly." : "";
     this.msg = message("think",
       context ? el("p", { className: "sub", textContent: context }) : null,
-      el("h2", { className: "drill-ask", textContent: "Find a better move" }),
-      el("p", { textContent: `You're ${m.color === "w" ? "White" : "Black"}. In the game you played ${m.san}.${pace}` }), this.fb);
+      this.head = el("h2", { className: "drill-ask", textContent: "Find a better move" }),
+      this.facts = el("p", { textContent: `You're ${m.color === "w" ? "White" : "Black"}. In the game you played ${m.san}.${pace}` }), this.fb);
     this.root = el("div", { className: "drill stack" }, this.msg,
       this.tools = el("div", { className: "row" }, this.hintBtn, this.showBtn,
-        this.onNext ? el("button", { type: "button", textContent: "Skip", onclick: () => this.onNext() }) : null));
+        this.onNext ? plain("Skip", () => this.onNext()) : null));
     this.host.replaceChildren(this.root);
     this.ask();
     this.bud = this.msg.firstElementChild;
@@ -140,27 +145,29 @@ export class Drill {
     this.ask();
   }
 
+  // Solved: the verdict takes the question's place, with the lesson and Next right below. The rest waits in the fold.
   reveal(name) {
     const m = this.m;
     this.done = true; this.face();
     this.tools.remove();
     if (!this.fb.textContent) this.say(`The best move is ${m.bestSan}.`);
+    this.head.remove(); this.facts.remove();
     this.fb.after(el("p", { textContent: m.why }), el("p", { className: "sub", textContent: "Ask yourself next time" }), el("p", { className: "ask", textContent: this.habit.ask }));
     this.chips = { line: [], refute: [] };
-    const link = el("a", { className: "btn", target: "_blank", rel: "noopener", textContent: "Ask Claude", href: "https://claude.ai/new?q=" + encodeURIComponent(question(m)) });
-    const copy = el("button", { type: "button", textContent: "Copy question", onclick: () => this.copy(copy) });
+    const link = el("a", { className: "btn rv-plain", target: "_blank", rel: "noopener", textContent: "Ask Claude", href: "https://claude.ai/new?q=" + encodeURIComponent(question(m)) });
+    const copy = plain("Copy question", () => this.copy(copy));
     const next = this.onNext ? el("button", { type: "button", className: "primary", textContent: this.nextLabel, onclick: () => this.onNext() }) : null;
     this.root.append(
-      el("div", { className: "drill-result stack" },
-        el("dl", { className: "drill-odds" },
+      el("div", { className: "drill-result" }, next,
+        el("div", {}, this.more = fold("Lines and winning chances", el("div", { className: "stack" }, this.facts, el("dl", { className: "drill-odds" },
           el("div", {}, el("dt", { textContent: `With ${m.bestSan}` }), el("dd", { className: "num best", textContent: `${m.before}%` })),
           el("div", {}, el("dt", { textContent: `After ${m.san}` }), el("dd", { className: "num bad", textContent: `${m.after}%` })),
           el("p", { className: "sub", textContent: "Your winning chances" })),
         this.chipRow("line", "The better line"),
         this.chipRow("refute", `What ${m.san} allowed`),
-        el("div", { className: "row" }, next,
-          this.onPlay ? el("button", { type: "button", textContent: "Play on from here", onclick: () => this.onPlay(this.playFen()) }) : null),
-        el("div", { className: "row" }, link, copy)));
+        this.onPlay ? el("div", {}, el("button", { type: "button", textContent: "Play on from here", onclick: () => this.onPlay(this.playFen()) })) : null)),
+        el("div", { className: "drill-more" }, link, copy))));
+    this.more.open = unfolded; this.more.ontoggle = () => { unfolded = this.more.open; };
     this.step("line", 0);
     next?.focus({ preventScroll: true });
     name = this.onSolved?.(m, !this.failed) || name;
@@ -218,8 +225,8 @@ export class Drill {
 export function mountPractice(host, { getReviews, getFocus = () => null, playFrom }) {
   const boardHost = el("div", { className: "practice-board" }), panel = el("div");
   const filter = el("select", { id: "practice-kind", ariaLabel: "Which mistakes to practice" });
-  const status = el("p", { className: "sub" }), empty = el("div", { className: "card stack", hidden: true });
-  const wrap = el("div", { className: "practice" }, boardHost, el("div", { className: "stack" }, filter, panel, status));
+  const status = el("p", { className: "sub" }), ready = el("p", { className: "sub" }), choose = fold("", filter, ready), empty = el("div", { className: "card stack", hidden: true });
+  const wrap = el("div", { className: "practice" }, boardHost, el("div", { className: "stack" }, panel, el("div", {}, status, choose)));
   host.replaceChildren(empty, wrap);
 
   const board = new Board(boardHost);
@@ -238,10 +245,11 @@ export function mountPractice(host, { getReviews, getFocus = () => null, playFro
     const opts = [["all", `All mistakes (${list.length})`], ...Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, `${HABITS[k].name} (${n})`])];
     filter.replaceChildren(...opts.map(([value, textContent]) => el("option", { value, textContent })));
     filter.value = kind;
+    choose.firstElementChild.textContent = `Practicing: ${kind === "all" ? "all mistakes" : HABITS[kind].name.toLowerCase()}`;
     const p = progress(pool(list).map(x => x.m));
     const did = doneToday();
-    status.textContent = (did < SET ? `${did} of ${SET} done today.` : did === SET ? "That's today's set done. Stop here, or keep going if it's fun." : `${did} done today. Nice extra work.`)
-      + ` ${plural(p.due, "position")} ready in all. The ones you miss come back sooner.`;
+    status.textContent = (did < SET ? `${did} of ${SET} done today.` : did === SET ? "That's today's set done. Stop here, or keep going if it's fun." : `${did} done today. Nice extra work.`);
+    ready.textContent = `${plural(p.due, "position")} ready in all. The ones you miss come back sooner.`;
   }
 
   function next() {

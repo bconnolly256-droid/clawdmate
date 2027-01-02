@@ -86,6 +86,14 @@ home.js: the first screen. mountHome(host, {onReview, onSee, onPractice, onProgr
 start() in app.js shows the saved games first and asks chess.com afterwards. index.html preloads every module: keep that list in step with the imports.
 sw.js serves the engine from its saved copy, so a new engine needs a new file name.
 
+# Keeping it calm
+One clear thing per screenful; the rest sits behind a row that says in one line what's inside. tuck() in stats.js builds that row, and open rows stay open when a screen redraws. Fold content, don't remove it.
+On the game pages the same idea uses .rv-fold and .rv-row (folds) and .rv-plain (quiet text buttons) in app.css. The comment bubble reserves room for the game's longest comment, so the board and Next never move.
+
+# The menu
+menu.js + menu.css: on phones a <dialog> that slides in from the right, holding the links (#nav), the player and the sound button; from 860px wide the same elements move into the header.
+It closes on a choice, a tap beside it, the X, Escape or a flick to the right.
+
 # Phones
 style.css sets touch-action: manipulation on everything, which stops fast taps from zooming. Don't add maximum-scale or user-scalable=no: pinch zoom has to keep working.
 

@@ -1,0 +1,19 @@
+/* The slide-out menu (menu.js) and the header it belongs to. */
+body{padding-bottom:env(safe-area-inset-bottom)}
+.m-open{width:48px;height:48px;min-height:48px;padding:0;border:0;background:none;margin-right:-12px}
+.m-open svg,.m-close svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.m-drawer{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:none;color:inherit;overflow:hidden}
+.m-drawer::backdrop{background:#000;opacity:0;transition:opacity .2s}.m-drawer.on::backdrop{opacity:.6}
+.m-panel{position:absolute;inset:0 0 0 auto;width:min(300px,82vw);display:flex;flex-direction:column;gap:20px;overflow-y:auto;overscroll-behavior:contain;background:var(--card);padding:calc(10px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));transform:translateX(100%);transition:transform .2s ease-out}
+.m-drawer.on .m-panel{transform:none}
+.m-head{display:flex;justify-content:space-between;align-items:center}.m-head .bud{margin-left:12px}
+.m-close{width:48px;height:48px;min-height:48px;padding:0;border:0;background:none;margin-right:-12px}
+.m-panel nav{display:grid;gap:4px}
+.m-panel nav a{display:flex;align-items:center;min-height:52px;padding:0 14px;border-radius:10px;color:var(--ink);text-decoration:none;font-size:18px;font-weight:550}
+.m-panel nav a[aria-current=page]{background:var(--btn);color:var(--btn-ink)}
+.m-panel .acct{display:flex;justify-content:space-between;align-items:center;margin-top:auto;padding-left:14px}
+.acct .who{overflow-wrap:anywhere;text-align:left}
+html:has(.m-drawer[open]){overflow:hidden}.m-drawer{touch-action:none}.m-panel,.m-panel *{touch-action:pan-y}
+@media(min-width:860px){.m-open{display:none}
+.top{display:grid;grid-template-columns:auto 1fr auto;gap:32px}.top nav{display:flex;gap:24px}
+.top nav a{display:grid;place-items:center;min-height:44px;color:var(--ink2);text-decoration:none;font-weight:550}.top nav a[aria-current=page]{color:var(--ink);box-shadow:inset 0 3px 0 var(--ink)}}

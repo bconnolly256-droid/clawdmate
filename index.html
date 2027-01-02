@@ -8,10 +8,13 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Clawdmate">
 <meta name="description" content="Reviews your finished chess.com games move by move, for free.">
 <!-- every module app.js loads, so they arrive together -->
-<link rel="modulepreload" href="app.js"><link rel="modulepreload" href="board.js"><link rel="modulepreload" href="practice.js"><link rel="modulepreload" href="play.js"><link rel="modulepreload" href="stats.js"><link rel="modulepreload" href="home.js"><link rel="modulepreload" href="memory.js"><link rel="modulepreload" href="engine.js"><link rel="modulepreload" href="buddy.js"><link rel="modulepreload" href="sound.js"><link rel="modulepreload" href="review.js"><link rel="modulepreload" href="coach.js"><link rel="modulepreload" href="store.js"><link rel="modulepreload" href="vendor/chess.js"><link rel="modulepreload" href="pieces.js"><link rel="modulepreload" href="commentary.js"><link rel="modulepreload" href="book.js"><link rel="modulepreload" href="openings.js">
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="board.css"><link rel="stylesheet" href="practice.css"><link rel="stylesheet" href="stats.css"><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="home.css"><link rel="stylesheet" href="buddy.css">
+<link rel="modulepreload" href="app.js"><link rel="modulepreload" href="board.js"><link rel="modulepreload" href="practice.js"><link rel="modulepreload" href="play.js"><link rel="modulepreload" href="stats.js"><link rel="modulepreload" href="home.js"><link rel="modulepreload" href="memory.js"><link rel="modulepreload" href="menu.js"><link rel="modulepreload" href="engine.js"><link rel="modulepreload" href="buddy.js"><link rel="modulepreload" href="sound.js"><link rel="modulepreload" href="review.js"><link rel="modulepreload" href="coach.js"><link rel="modulepreload" href="store.js"><link rel="modulepreload" href="vendor/chess.js"><link rel="modulepreload" href="pieces.js"><link rel="modulepreload" href="commentary.js"><link rel="modulepreload" href="book.js"><link rel="modulepreload" href="openings.js">
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="board.css"><link rel="stylesheet" href="practice.css"><link rel="stylesheet" href="stats.css"><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="home.css"><link rel="stylesheet" href="menu.css"><link rel="stylesheet" href="buddy.css">
 </head><body>
-<header class="top"><strong class="brand"><span id="logo"></span>Clawdmate</strong><div class="acct"><button id="sound" class="icon"></button><button id="who" class="who" hidden></button></div></header>
+<header class="top"><strong class="brand"><span id="logo"></span>Clawdmate</strong><button id="menubtn" class="m-open" aria-label="Menu" aria-haspopup="dialog" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></header>
+<dialog id="menu" class="m-drawer" aria-label="Menu"><div class="m-panel"><div class="m-head"><span class="m-guy"></span><button class="m-close" aria-label="Close menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<nav id="nav" hidden><a href="#home">Home</a><a href="#review">Review</a><a href="#practice">Practice</a><a href="#games">Games</a><a href="#progress">Progress</a></nav>
+<div class="acct"><button id="who" class="who" hidden></button><button id="sound" class="icon"></button></div></div></dialog>
 <div id="toast" class="toast" role="status" hidden><span></span><button></button></div>
 <main>
 <section id="welcome" class="welcome" hidden><form class="stack" id="login"><div id="hello"></div>
@@ -24,14 +27,13 @@
 <div id="coach" class="msg" aria-live="polite" hidden><span id="cbud"></span><div class="say"><div class="top3"><span id="cbadge" class="cb" aria-hidden="true"></span><h2 id="chead"></h2><span id="cpct" class="num"></span></div><p id="ctext"></p></div></div></div>
 <div class="stage"><div id="board"></div>
 <div id="steps" hidden><button id="prev" aria-label="Previous move">‹</button><button id="bestbtn" aria-pressed="false">Best</button><button id="retry">Retry</button><button id="next" class="primary">Next</button></div>
-<div id="habit" class="habit" hidden></div><div id="line" class="row" hidden></div><div id="graph"></div></div>
+<div id="line" role="group" aria-label="The best moves from here" hidden></div><div id="habit" class="habit" hidden></div><button id="rest" class="rv-row" aria-expanded="false" hidden>Moves, graph and opening</button><div id="graph"></div></div>
 <div class="side"><div id="sum" class="stack"></div>
-<div id="walk" class="stack" hidden><p id="opening" hidden><span aria-hidden="true"></span><strong></strong></p><div id="moves" role="group" aria-label="Moves in this game"></div><div class="row"><button id="skip">Next mistake</button><button id="done">Back to summary</button></div></div>
-<div id="drill" class="stack" hidden><button id="back">Back to the review</button><div id="panel"></div></div></div>
+<div id="walk" class="stack" hidden><p id="opening" hidden><span aria-hidden="true"></span><span></span></p><div id="moves" role="group" aria-label="Moves in this game"></div><div class="ends"><button id="skip" class="rv-plain">Next mistake</button><button id="done" class="rv-plain">Back to summary</button></div></div>
+<div id="drill" class="stack" hidden><div id="panel"></div><button id="back" class="rv-plain">Back to the review</button></div></div>
 </div></section>
 <section id="practice" hidden></section><section id="games" hidden></section><section id="progress" hidden></section>
 </main>
-<nav id="nav" hidden><a href="#home">Home</a><a href="#review">Review</a><a href="#practice">Practice</a><a href="#games">Games</a><a href="#progress">Progress</a></nav>
 <script type="module" src="app.js"></script>
 <script>if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 </body></html>
