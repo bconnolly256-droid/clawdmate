@@ -1,5 +1,5 @@
 // The Games list and the Progress screen.
-import { gameInfo, BLUNDER } from "./review.js";
+import { gameInfo } from "./review.js";
 import { message, act } from "./buddy.js";
 import { HABITS, study, habit, progressOn, trends, portrait, common, often, askClaude } from "./coach.js";
 
@@ -187,7 +187,7 @@ export function mountProgress(host, { onPractice, onSee, onFocus }) {
     } else out.push(el("section", "card focus", el("h1", "", "No big mistakes found"), el("p", "sub", `From ${n(N, "reviewed game")}.`)));
 
     // 2. Three numbers
-    const [w, d, l] = record(games), blunders = ms.filter(m => m.drop >= BLUNDER).length;
+    const [w, d, l] = record(games), blunders = games.reduce((s, g) => s + (g.counts.me.blunder || 0), 0);
     out.push(el("section", "tiles",
       tile(`${w} of ${N}`, "Games won"),
       tile(`${Math.round(avg(games.map(g => g.accuracy)))}%`, "Accuracy", "Our estimate"),

@@ -44,6 +44,8 @@ grades (string): "great" | "best" | "excellent" | "good" | "inaccuracy" | "mista
   brilliant = a real piece sacrifice, not a trade, in a game that isn't already won; great = the only good move, not just taking a free piece or a recapture;
   miss = passing up a real chance with a move that does no harm itself; tricky = an OK move that's hard to answer; forced = only legal move.
   The engine forgets earlier positions before each search, so the same game always gets the same grades.
+  Version 13: a drop of 20+ is only a blunder if the move loses material or allows mate (chess.com's wording), or costs 35+ points; otherwise it's a mistake. A move that lets
+  a winning position slip without harm of its own is a miss. gradeAll() does all of this from saved numbers, so version 12 reviews are regraded without the engine.
 
 Review gains
   grades[i], notes[i]    // i = index into review.moves

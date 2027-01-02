@@ -9,8 +9,9 @@ export const NAME = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen"
 const SCAN = ["nodes 80000", 2], CLOSE = ["nodes 200000", 2], DEEP = ["nodes 600000", 4];
 // Points of winning chances, the same cut-offs chess.com publishes for its expected points (0.02, 0.05, 0.10, 0.20).
 const GOOD = 2, INACCURACY = 5;
-export const MISTAKE = 10, BLUNDER = 20;
-export const VERSION = 12;
+export const MISTAKE = 10; const BLUNDER = 20;
+const RUIN = 35;
+export const VERSION = 13;
 
 // Winning chances from an engine score. Lichess published this curve for players around 2300; weaker players turn the same lead into a win
 // less often, so the curve is flatter for them. chess.com says its curve depends on the rating too, but not how, so the amount is our estimate.
@@ -23,6 +24,9 @@ export const winPct = (c, slope = LICHESS) => Math.abs(c) >= 10000 ? (c > 0 ? 10
 export function upgrade(r) {
   if (r.v === VERSION) return r;
   if (!(r.v >= 9 && r.v < VERSION)) return null;
+  // Version 12 saved everything the grades are read from.
+  if (r.v === 12 && !r.stale && r.cp) { gradeAll(r, {}, true); r.v = VERSION; return r; }
+  if (r.v === 12) return Object.assign(r, { v: VERSION, stale: true });
   if (r.v === 9) addBook(r);
   if (r.v < 11) settle(r);
   rescale(r);
@@ -143,6 +147,52 @@ function mistakeOf(r, i, b, a, fen, lines) {
   return m;
 }
 
+// Grades and explains every move from the numbers on the review, without the engine. With costly set, only the moves that lose 10+ points: that's quick
+// enough to do for every saved game when the app opens.
+function gradeAll(r, sacs = {}, costly = false) {
+  const moves = r.moves, fens = [r.start, ...moves.map(m => m.fen)], slope = slopeFor(r.rating), pct = c => winPct(c, slope), last = moves.length - 1, drops = dropsOf(r);
+  const captured = i => i < 0 || !moves[i].san.includes("x") ? null : new Chess(fens[i]).get(moves[i].uci.slice(2, 4))?.type || "p"; // nothing there: en passant
+  if (!costly) r.counts = { me: {}, opp: {} };
+  const mistakeAt = Object.fromEntries(r.mistakes.map(m => [m.ply, m]));
+  moves.forEach((m, i) => {
+    if (costly && !(drops[i] >= MISTAKE)) return;
+    const mine = m.color === r.color, own = j => mine ? r.win[j] : 100 - r.win[j], d = drops[i], after = own(i + 1);
+    const recapture = m.san.includes("x") && moves[i - 1]?.san.includes("x") && moves[i - 1].uci.slice(2, 4) === m.uci.slice(2, 4);
+    const isBest = r.lines[i]?.[0] === m.uci || m.san.endsWith("#"), only = r.second[i] === null, gap = specialGap(r, i, slope);
+    // What you'd have had without this move: the next best one, or the best one if this wasn't it.
+    const without = m.san.endsWith("#") ? 100 : isBest ? (only ? 0 : mine ? pct(r.second[i]) : 100 - pct(r.second[i])) : own(i);
+    let grade = m.san.endsWith("#") ? "best" : only ? "forced" : isBest ? "best" : plain(d), sac = null, chance = false;
+    if (["best", "excellent"].includes(grade) && !m.san.endsWith("#")) {
+      // Brilliant: a sound piece sacrifice, the best move or nearly, that doesn't leave you worse, when you weren't winning easily anyway.
+      if (!recapture && after >= 45 && without < WON) sac = (sacs[i] ??= sacrifice(fens[i], m.uci, m.fen, m.color) || false) || null;
+      if (sac) grade = "brilliant";
+      // Great: the only good move, unless it was the obvious one.
+      else if (gap !== null && gap >= greatGap(slope) && after >= 40 && without < WON && !recapture && !freebie(fens[i], m.uci)) grade = "great";
+    }
+    if (d >= MISTAKE && !["best", "forced"].includes(grade)) {
+      const s = mine ? 1 : -1, x = consequences(r, i, fens[i], s * r.cp[i], s * r.cp[i + 1]);
+      chance = i > 0 && own(i) - own(i - 1) >= MISTAKE - 2;
+      // Miss: you had the upper hand, or a mate, and let it slip with a move that does no harm of its own.
+      if (!x.mated && Math.min(x.lost, x.lostLong) >= 0 && (x.mate || own(i) >= 60 && after >= 35)) grade = "miss";
+      // Blunder: chess.com keeps it for moves that lose material or allow mate. Anything else that costs as much is a mistake, unless it throws away nearly everything.
+      else if (grade === "blunder" && !x.mated && x.lost > -2 && d < RUIN) grade = "mistake";
+    }
+    // Tricky: not the top move, but every reply except one lets the position slip, and that reply isn't a plain recapture.
+    const answer = r.lines[i + 1]?.[0], replyGap = i < last ? specialGap(r, i + 1, slope, true) : null;
+    const obvious = !answer || answer.slice(2, 4) === m.uci.slice(2, 4) || freebie(m.fen, answer);
+    if (["good", "inaccuracy"].includes(grade) && replyGap >= MISTAKE && !obvious && after >= 25 && after <= 90) grade = "tricky";
+    const c = r.counts[mine ? "me" : "opp"], was = costly && r.grades[i], book = costly && r.notes[i].text.match(/ (It does have a name: |That's the first move out of book).*$/)?.[0];
+    if (grade === was) return;
+    if (was && !--c[was]) delete c[was];
+    c[grade] = (c[grade] || 0) + 1; r.grades[i] = grade;
+    r.notes[i] = describe({ fen: fens[i], san: m.san, uci: m.uci, after: m.fen, mine, color: m.color, grade, before: r.win[i], now: r.win[i + 1],
+      best: lineOf(fens[i], r.lines[i] || [], 8), reply: lineOf(m.fen, r.lines[i + 1] || [], 8), gap, mistake: mistakeAt[i] || null, sac, chance,
+      last: i ? { to: moves[i - 1].uci.slice(2, 4), captured: captured(i - 1) } : null });
+    if (book) r.notes[i].text += book;
+  });
+  if (!costly) settle(addBook(r));
+}
+
 export const HOW = { checkmated: "checkmate", resigned: "resignation", timeout: "timeout", abandoned: "abandonment", agreed: "agreement", repetition: "repetition", stalemate: "stalemate", insufficient: "not enough pieces", timevsinsufficient: "timeout with too few pieces", "50move": "the 50-move rule" };
 
 // chess.com's own accuracy for a game that has been through its Game Review, or null. It can appear later than our review, so read it from the newest copy of the game.
@@ -225,39 +275,8 @@ export async function reviewGame(raw, user, pool, prio, onProgress = () => {}) {
   };
   out.accuracy = avg(true); out.oppAccuracy = avg(false);
 
-  const mistakeAt = Object.fromEntries(out.mistakes.map(m => [m.ply, m]));
-  moves.forEach((m, i) => {
-    const mine = m.color === me, own = j => mine ? out.win[j] : 100 - out.win[j], d = drops[i], after = own(i + 1);
-    const recapture = m.san.includes("x") && moves[i - 1]?.san.includes("x") && moves[i - 1].uci.slice(2, 4) === m.uci.slice(2, 4);
-    const isBest = out.lines[i]?.[0] === m.uci || m.san.endsWith("#"), only = out.second[i] === null, gap = specialGap(out, i, slope);
-    // What you'd have had without this move: the next best one, or the best one if this wasn't it.
-    const without = m.san.endsWith("#") ? 100 : isBest ? (only ? 0 : mine ? pct(out.second[i]) : 100 - pct(out.second[i])) : own(i);
-    let grade = m.san.endsWith("#") ? "best" : only ? "forced" : isBest ? "best" : plain(d), sac = null, chance = false;
-    if (["best", "excellent"].includes(grade) && !m.san.endsWith("#")) {
-      // Brilliant: a sound piece sacrifice, the best move or nearly, that doesn't leave you worse, when you weren't winning easily anyway.
-      if (!recapture && after >= 45 && without < WON) sac = (sacs[i] ??= sacrifice(fens[i], m.uci, m.fen, m.color) || false) || null;
-      if (sac) grade = "brilliant";
-      // Great: the only good move, unless it was the obvious one.
-      else if (gap !== null && gap >= greatGap(slope) && after >= 40 && without < WON && !recapture && !freebie(fens[i], m.uci)) grade = "great";
-    }
-    if (d >= MISTAKE && grade !== "best") {
-      // Miss: a winning chance passed up by a move that does no harm of its own.
-      const s = mine ? 1 : -1, x = consequences(out, i, fens[i], s * out.cp[i], s * out.cp[i + 1]), took = h[i - 1]?.captured ? VAL[h[i - 1].captured] : 0;
-      chance = i > 0 && own(i) - own(i - 1) >= MISTAKE - 2;
-      if (!x.mated && Math.min(x.lost, x.lostLong) >= 0 && (x.mate || own(i) >= 60 && after >= 35 && (chance || x.gain - took >= 2))) grade = "miss";
-    }
-    // Tricky: not the top move, but every reply except one lets the position slip, and that reply isn't a plain recapture.
-    const answer = out.lines[i + 1]?.[0], replyGap = i < last ? specialGap(out, i + 1, slope, true) : null;
-    const obvious = !answer || answer.slice(2, 4) === m.uci.slice(2, 4) || freebie(m.fen, answer);
-    if (["good", "inaccuracy"].includes(grade) && replyGap >= MISTAKE && !obvious && after >= 25 && after <= 90) grade = "tricky";
-    out.grades[i] = grade;
-    const c = out.counts[mine ? "me" : "opp"]; c[grade] = (c[grade] || 0) + 1;
-    out.notes[i] = describe({ fen: fens[i], san: m.san, uci: m.uci, after: m.fen, mine, color: m.color, grade, before: out.win[i], now: out.win[i + 1],
-      best: lineOf(fens[i], out.lines[i] || [], 8), reply: lineOf(m.fen, out.lines[i + 1] || [], 8), gap, mistake: mistakeAt[i] || null, sac, chance,
-      last: i ? { to: moves[i - 1].uci.slice(2, 4), captured: h[i - 1].captured ?? null } : null });
-  });
+  gradeAll(out, sacs);
   out.lines = out.lines.map(l => l.slice(0, 8));
-  settle(addBook(out));
   out.lesson = lessonOf(out);
   onProgress(1, out);
   return out;

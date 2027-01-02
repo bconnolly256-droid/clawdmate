@@ -1,8 +1,9 @@
+/* overflow:clip on the drawer matters: with hidden, Safari scrolls the waiting panel into view when it gets the focus, and it ends up on the left. */
 /* The slide-out menu (menu.js) and the header it belongs to. */
 body{padding-bottom:env(safe-area-inset-bottom)}
 .m-open{width:48px;height:48px;min-height:48px;padding:0;border:0;background:none;margin-right:-12px}
 .m-open svg,.m-close svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
-.m-drawer{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:none;color:inherit;overflow:hidden}
+.m-drawer{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:none;color:inherit;overflow:hidden;overflow:clip}
 .m-drawer::backdrop{background:#000;opacity:0;transition:opacity .2s}.m-drawer.on::backdrop{opacity:.6}
 .m-panel{position:absolute;inset:0 0 0 auto;width:min(300px,82vw);display:flex;flex-direction:column;gap:20px;overflow-y:auto;overscroll-behavior:contain;background:var(--card);padding:calc(10px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));transform:translateX(100%);transition:transform .2s ease-out}
 .m-drawer.on .m-panel{transform:none}

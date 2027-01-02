@@ -9,6 +9,7 @@ export function mountMenu({ button, dialog, links, account, header, wide }) {
     clearTimeout(closing); dialog.showModal(); button.setAttribute("aria-expanded", "true");
     void dialog.offsetWidth; dialog.classList.add("on"); act(guy, "wave"); // off screen first, so there's something to slide from
     (links.querySelector("[aria-current]") || links.firstElementChild).focus({ preventScroll: true });
+    dialog.scrollLeft = 0; // for Safari versions without overflow:clip
   }
   function close() {
     if (!dialog.open) return;

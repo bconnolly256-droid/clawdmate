@@ -8,7 +8,7 @@ import { remember, profile } from "./memory.js";
 import { Pool } from "./engine.js";
 import { avatar, setMood, act, look, message, react, MOOD, BUDDY, soundButton } from "./buddy.js";
 import { play } from "./sound.js";
-import { reviewGame, gameInfo, lineOf, upgrade, VERSION, BLUNDER } from "./review.js";
+import { reviewGame, gameInfo, lineOf, upgrade, VERSION } from "./review.js";
 import { HABITS, habitOf, study, portrait, getFocus, setFocus, earlier, recurrence, takeaway, kept } from "./coach.js";
 import { fetchGames, put, get, change, reviewsOf, local, Friendly } from "./store.js";
 
@@ -168,7 +168,7 @@ const GRADE = {
 const badge = (g, tag = "span") => el(tag, { className: `cb g-${g}`, textContent: GRADE[g][1], ariaHidden: "true" });
 let partial = null, best = false, bestAt = 0, movesFor = null;
 const report = () => reviews.get(openUrl), current = () => report() || partial;
-const graphData = r => ({ win: r.win, marks: r.mistakes.map(m => ({ i: m.ply + 1, severity: m.drop >= BLUNDER ? "blunder" : "mistake" })), at: ply, color: r.color });
+const graphData = r => ({ win: r.win, marks: r.mistakes.map(m => ({ i: m.ply + 1, severity: r.grades[m.ply] === "blunder" ? "blunder" : "mistake" })), at: ply, color: r.color });
 
 function openGame(url) {
   leave(); openUrl = url; partial = null; pct = 0; mode = "report"; ply = 0; greet = true; failed.delete(url);
