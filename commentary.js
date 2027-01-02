@@ -132,7 +132,7 @@ function chances(before, now, seed, brief) {
 const join = (...s) => s.filter(Boolean).join(" ");
 
 function played(x, seed) {
-  const { fen, san, uci, after, mine, color, grade, before, now, best, reply, gap, mistake } = x;
+  const { fen, san, uci, after, mine, color, grade, before, now, best, reply, gap, mistake, chance } = x;
   const him = SIDE[color], foe = other(color), c = load(after), start = load(fen);
   if (c?.isCheckmate()) return mine ? `${san} is checkmate. You won the game.` : `${san} is checkmate, and that ends the game.`;
   if (c?.isDraw() && (c.isStalemate() || c.isInsufficientMaterial())) return c.isStalemate() ? `${san} leaves no legal moves, so the game is a draw by stalemate.` : `${san} leaves too few pieces to checkmate, so the game is a draw.`;
@@ -163,6 +163,7 @@ function played(x, seed) {
         return join(s, chances(before, now, seed, true));
       }
       if (missedReal) return join(pick([`You had a chance to win ${words(missed)} here, and ${san} passes it up.`, `You could have won ${words(missed)} here, but ${san} lets it go.`], seed), chances(before, now, seed, true));
+      if (grade === "miss") return join(chance ? `${SIDE[foe]}'s last move gave you a real chance${best[0] ? ` with ${best[0].san}` : ""}, and ${san} lets it go.` : `There was a much bigger chance here, and ${san} passes it up.`, chances(before, now, seed, true));
       if (swap) return join(pick([`${san} trades ${swap} evenly, but the trade helps ${SIDE[foe]}.`, `${san} is an even trade, ${/ for /.test(swap) ? swap : swap.slice(0, -1) + " for " + swap.slice(0, -1)}, but it works out better for ${SIDE[foe]}.`], seed), swing);
       const took = VAL[full[0].captured] || 0, risky = c ? [...loose(c, color)].filter(q => q !== full[0].to || take(c, q) > took).sort((a, b) => VAL[c.get(b).type] - VAL[c.get(a).type]) : [];
       const old = risky.length ? looseBefore(fen, color) : null, fresh = risky.find(q => q === full[0].to || !old.has(q)), at = q => `your ${NAME[c.get(q).type]} on ${q}`;
@@ -178,6 +179,7 @@ function played(x, seed) {
       return join(free ? `${slip}: you can win the ${NAME[r.captured]} on ${r.to} with ${r.san}.` : `${slip}: you can win ${words(lost)}, starting with ${r.san}.`, chances(before, now, seed, true));
     }
     if (missedReal) return join(`${him} could have won ${words(missed)} here and let it go.`, chances(before, now, seed, true));
+    if (grade === "miss") return join(`${him} missed a chance${best[0] ? ` to play ${best[0].san}` : ""}.`, chances(before, now, seed, true));
     if (swap) return join(`${slip}: trading ${swap} with ${san} works out better for you.`, swing);
     return join(`${slip} with ${san}.`, swing);
   }
@@ -233,8 +235,23 @@ export function sacrifice(fen, uci, after, color) {
   const took = VAL[moveOf(fen, uci).captured] || 0, to = uci.slice(2, 4), old = looseBefore(fen, color), start = load(fen), checked = !!start?.inCheck();
   // Leaving a piece hanging only counts as a choice if you weren't answering a check or saving something bigger.
   const most = Math.max(0, ...[...old].map(q => VAL[start.get(q)?.type] || 0));
-  return pieces(c).filter(p => p.color === color && VAL[p.type] >= 3 && (p.square === to || !checked && (!old.has(p.square) || VAL[p.type] === most)))
-    .map(p => ({ piece: NAME[p.type], sq: p.square, net: take(c, p.square) - took })).filter(s => s.net >= 2).sort((a, b) => b.net - a.net)[0] || null;
+  const from = uci.slice(0, 2), doomed = old.has(from) && !canEscape(start, from);
+  // A piece for two pawns is still a sacrifice: a pawn can take it, so pawns are all you get back.
+  const forPawns = sq => took <= 1 && c.attackers(sq, other(color)).some(q => c.get(q).type === "p");
+  return pieces(c).filter(p => p.color === color && VAL[p.type] >= 3 && (p.square === to ? !doomed : !checked && (!old.has(p.square) || VAL[p.type] === most)))
+    .map(p => ({ piece: NAME[p.type], sq: p.square, net: take(c, p.square) - took })).filter(s => (s.net >= 2 || s.net === 1 && forPawns(s.sq)) && !repaid(c, s.sq, s.net)).sort((a, b) => b.net - a.net)[0] || null;
+}
+// A piece that was lost wherever it went isn't much of an offer.
+function canEscape(c, from) {
+  return c.moves({ square: from, verbose: true }).some(m => { c.move(m); const risk = take(c, m.to); c.undo(); return risk <= (m.captured ? VAL[m.captured] : 0); });
+}
+// It isn't a sacrifice either if, whoever takes the piece, you can take at least as much somewhere else right away.
+function repaid(c, sq, net) {
+  return c.moves({ verbose: true }).filter(m => m.to === sq && m.captured).every(m => {
+    c.move(m);
+    const back = c.moves({ verbose: true }).some(x => x.captured && x.to !== sq && takeWith(c, x.from, x.to) >= net);
+    c.undo(); return back;
+  });
 }
 // Does this reply simply win a piece?
 export const freebie = (fen, uci) => { const c = load(fen); return !!c && takeWith(c, uci.slice(0, 2), uci.slice(2, 4)) >= 2; };

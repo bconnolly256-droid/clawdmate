@@ -102,7 +102,8 @@ export function mountGames(host, { onOpen }) {
         if (d.ul.children[i] !== r.li) d.ul.insertBefore(r.li, d.ul.children[i] || null);
         at.set(r.day, i + 1);
 
-        const v = reviews.get(raw.url), t = v ? (v.short || v.accuracy === null ? "Too short" : `${v.accuracy}%`) : raw.url === busyUrl ? "Reviewing" : "";
+        const v = reviews.get(raw.url), site = gameInfo(raw, user).siteAccuracy; // chess.com's own number when there is one
+        const t = v ? (v.short || v.accuracy === null ? "Too short" : `${site ? Math.round(site.me) : v.accuracy}%`) : raw.url === busyUrl ? "Reviewing" : "";
         if (r.t !== t) {
           r.t = t; const big = t.endsWith("%");
           r.acc.replaceChildren(big ? el("b", "", t) : t, big ? el("span", "sub", " accuracy") : ""); r.acc.classList.toggle("sub", !big);

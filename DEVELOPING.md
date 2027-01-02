@@ -39,7 +39,11 @@ app.js, index.html, store.js  (owner: main)  -> loading games, review queue, Rev
 Every move, by both sides, gets a grade and one or two sentences of feedback.
 
 grades (string): "great" | "best" | "excellent" | "good" | "inaccuracy" | "mistake" | "miss" | "blunder" | "forced"
-  great = the only move that kept the position; miss = failed to take a win of material or a mate that was there; forced = only legal move.
+  The aim is to agree with chess.com's Game Review. Its published cut-offs are ours too: 2, 5, 10 and 20 points of winning chances, on a curve that depends on the
+  player's rating (slopeFor). chess.com doesn't publish that curve, nor limits for great, miss and tricky, so those are estimates: change them only against real chess.com labels.
+  brilliant = a real piece sacrifice, not a trade, in a game that isn't already won; great = the only good move, not just taking a free piece or a recapture;
+  miss = passing up a real chance with a move that does no harm itself; tricky = an OK move that's hard to answer; forced = only legal move.
+  The engine forgets earlier positions before each search, so the same game always gets the same grades.
 
 Review gains
   grades[i], notes[i]    // i = index into review.moves
@@ -60,7 +64,10 @@ stats.js  mountGames.set() may now get 100+ games, of which only some are review
 book.js  lookup(fen) -> undefined (not book) | "" (book, unnamed position) | opening name.  addBook(review) runs last in reviewGame(), needs no engine,
   and sets grade "book", names[i] (the opening's name so far) and bookEnd (plies until the last book position). Moves that lose 10+ points keep their bad grade.
 openings.js is generated: python tools/openings.py FOLDER_WITH_LICHESS_TSV_FILES
-upgrade(review) in review.js brings saved reviews up to date without re-running the engine (9: book moves, 10: parts of the game and opening names).
+upgrade(review) in review.js brings saved reviews up to date without re-running the engine (9: book moves, 10: parts of the game and opening names,
+  11: winning chances by rating). After that, review.stale = true: fine to show and learn from, but app.js reviews the game again in the background when nothing else is waiting.
+Reviews also keep cp and second (engine scores of the best and second-best move from the user's side), base, inc and siteAccuracy, so a later change of rules may not need the engine.
+siteAccuracy is chess.com's own number, there only if the player ran Game Review on that game. Show it instead of our estimate, but never mix the two in an average.
 
 # Coaching across games
 The point of the app is to help the player improve, not to recite engine moves: name the habit, give them a question to ask at the board, show where it happened before.
@@ -70,6 +77,14 @@ coach.js reads saved reviews only (no engine, no new saved fields, so a change h
   focus = {key, since}, per user in localStorage. Set automatically after the first batch of reviews (8+ games); the player can change it on Progress. since splits games into before/after, so progressOn() can say whether it's working.
   portrait(study) -> [{good, size, title, text}]: strengths and weak spots, each counted from the games and left out when there's too little data.
 Anything that says "better" or "worse" needs a fair number of games on both sides; keep it that way.
+
+# Memory and the home screen
+memory.js keeps one small entry per reviewed game for good ("mem|user" in the same store), so what he knows outlives the 30 loaded games. Pure functions; app.js saves through change() in store.js.
+  remember(saved, reviews) -> memory. mistakes(memory): the main recurring mistakes. style, latest, journal, profile: what he says about the player. Every sentence is counted from entries.
+  If habitOf() starts sorting mistakes differently, raise READ in memory.js so remembered games are read again.
+home.js: the first screen. mountHome(host, {onReview, onSee, onPractice, onProgress}) -> { set(state) }; only redraws what changed, never under a finger.
+start() in app.js shows the saved games first and asks chess.com afterwards. index.html preloads every module: keep that list in step with the imports.
+sw.js serves the engine from its saved copy, so a new engine needs a new file name.
 
 # Phones
 style.css sets touch-action: manipulation on everything, which stops fast taps from zooming. Don't add maximum-scale or user-scalable=no: pinch zoom has to keep working.

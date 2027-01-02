@@ -5,14 +5,50 @@ import { addBook } from "./book.js";
 
 const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 export const NAME = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
-const SCAN = "nodes 80000", DEEP = "nodes 800000", CHECK = "nodes 300000", LIGHT = "nodes 200000";
-export const MISTAKE = 10, BLUNDER = 20; // points of winning chances
-export const VERSION = 11;
-// Brings a saved review up to date without running the engine again, or returns null if it has to be redone.
+// How long the engine looks at a position. Everything gets SCAN; CLOSE is for grades that could go either way, DEEP for your own mistakes.
+const SCAN = ["nodes 80000", 2], CLOSE = ["nodes 200000", 2], DEEP = ["nodes 600000", 4];
+// Points of winning chances, the same cut-offs chess.com publishes for its expected points (0.02, 0.05, 0.10, 0.20).
+const GOOD = 2, INACCURACY = 5;
+export const MISTAKE = 10, BLUNDER = 20;
+export const VERSION = 12;
+
+// Winning chances from an engine score. Lichess published this curve for players around 2300; weaker players turn the same lead into a win
+// less often, so the curve is flatter for them. chess.com says its curve depends on the rating too, but not how, so the amount is our estimate.
+const LICHESS = 0.00368208;
+export const slopeFor = rating => LICHESS * (0.65 + 0.35 * Math.max(0, Math.min(1, ((rating || 1200) - 400) / 1800)));
+export const winPct = (c, slope = LICHESS) => Math.abs(c) >= 10000 ? (c > 0 ? 100 : 0) : 100 / (1 + Math.exp(-slope * Math.max(-1500, Math.min(1500, c))));
+
+// Brings a saved review up to date without running the engine again, or returns null if it's too old to use.
+// r.stale = true: still good to show and to learn from, but graded from less than we look at now, so the game should be reviewed again when there's time.
 export function upgrade(r) {
   if (r.v === VERSION) return r;
-  if (r.v !== 9 && r.v !== 10) return null;
-  return Object.assign(settle(r.v === 9 ? addBook(r) : r), { v: VERSION });
+  if (!(r.v >= 9 && r.v < VERSION)) return null;
+  if (r.v === 9) addBook(r);
+  if (r.v < 11) settle(r);
+  rescale(r);
+  return Object.assign(r, { v: VERSION, stale: true });
+}
+// Up to version 11 every player got Lichess's curve. Moves the numbers onto the curve for this player's rating and redoes what follows from them.
+// The special grades stay: they need second-best moves, which weren't saved.
+function rescale(r) {
+  const slope = slopeFor(r.rating), fens = [r.start, ...r.moves.map(m => m.fen)];
+  const back = p => Math.log(p / (100 - p)) / LICHESS, to = p => p <= 0 ? 0 : p >= 100 ? 100 : winPct(back(p), slope);
+  const score = i => { const m = r.evals[i].match(/^(mate|mated) in (\d+)/), c = back(r.win[i]); return m && Math.abs(c) > 1499 ? (m[1] === "mate" ? 10000 - m[2] : m[2] - 10000) : Math.round(c); };
+  const cps = r.win.map((_, i) => score(i)), fix = t => t && t.replace(/(\d+)%/g, (_, p) => `${Math.round(to(+p))}%`);
+  r.win = r.win.map(to);
+  const old = Object.fromEntries(r.mistakes.map(m => [m.ply, m])), drops = dropsOf(r);
+  r.mistakes = []; r.counts = { me: {}, opp: {} };
+  r.moves.forEach((m, i) => {
+    const d = drops[i], g = r.grades[i], mine = m.color === r.color;
+    if (d >= MISTAKE || !["best", "great", "brilliant", "forced", "book"].includes(g)) r.grades[i] = g === "miss" && d >= MISTAKE || g === "tricky" && d >= GOOD && d < MISTAKE ? g : plain(d);
+    const c = r.counts[mine ? "me" : "opp"]; c[r.grades[i]] = (c[r.grades[i]] || 0) + 1;
+    r.notes[i] = { text: fix(r.notes[i].text), better: fix(r.notes[i].better) };
+    if (mine && d >= MISTAKE && !(i === r.moves.length - 1 && over(m.fen))) {
+      const k = old[i] || mistakeOf(r, i, cps[i], cps[i + 1], fens[i], []);
+      r.mistakes.push({ ...k, before: Math.round(r.win[i]), after: Math.round(r.win[i + 1]), drop: d });
+    }
+  });
+  r.lesson = lessonOf(r);
 }
 // Parts of the game and the opening's short name, read off the finished review.
 function settle(r) {
@@ -24,8 +60,6 @@ function settle(r) {
 }
 
 const cp = l => l.mate !== undefined ? (l.mate > 0 ? 10000 - l.mate : -10000 - l.mate) : l.cp;
-// Lichess's published curve from engine score to winning chances.
-export const winPct = c => 100 / (1 + Math.exp(-0.00368208 * Math.max(-1500, Math.min(1500, c))));
 const text = c => Math.abs(c) > 9000 ? (c > 0 ? "mate in " : "mated in ") + (10000 - Math.abs(c)) : (c >= 0 ? "+" : "−") + Math.abs(c / 100).toFixed(1);
 const uciMove = u => ({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
 
@@ -78,8 +112,44 @@ function explain(m, before, bestLine, refute, lost, lostLong, gain) {
   return `${why}. ${m.san} doesn't lose any pieces in the main line, but it leaves you with a clearly worse position.`;
 }
 
+const over = fen => new Chess(fen).isGameOver();
+const plain = d => d >= BLUNDER ? "blunder" : d >= MISTAKE ? "mistake" : d >= INACCURACY ? "inaccuracy" : d >= GOOD ? "good" : "excellent";
+// What each move cost the side that played it, in points of winning chances.
+const dropsOf = r => r.moves.map((m, i) => r.lines[i]?.[0] === m.uci ? 0 : Math.max(0, (m.color === r.color ? 1 : -1) * (r.win[i] - r.win[i + 1])));
+// What the move on ply i did, against what was possible. b and a: engine scores before and after, from the side of the player who moved.
+function consequences(r, i, fen, b, a) {
+  const { uci, color } = r.moves[i], bestLine = lineOf(fen, r.lines[i] || [], 10), refute = lineOf(fen, [uci, ...(r.lines[i + 1] || [])], 11);
+  return { bestLine, refute, lost: swing(refute, color, 2), lostLong: swing(refute, color, 6), gain: swing(bestLine, color, 5), mate: b > 9000 && a <= 9000, mated: a < -9000 && b >= -9000 };
+}
+// The record of one of your own mistakes. lines: every engine line from the position before it, if we have them.
+function mistakeOf(r, i, b, a, fen, lines) {
+  const mv = r.moves[i], slope = slopeFor(r.rating), { bestLine, refute, lost, lostLong, gain, mate, mated } = consequences(r, i, fen, b, a);
+  const kind = mate ? "Missed checkmate" : mated ? "Walked into checkmate"
+    : lost <= -2 && gain > lost ? "Hung material"
+    : gain >= 2 && gain > lostLong ? "Missed winning material"
+    : lostLong <= -2 && gain > lostLong ? "Allowed a tactic"
+    : Math.min(lost, lostLong) <= -1 && gain > Math.min(lost, lostLong) ? "Lost a pawn" : "Positional slip";
+  const base = +(r.base || 0), before = i > 1 ? r.moves[i - 2].clock : base || null, spent = base && mv.clock !== null && before !== null ? Math.max(0, before - mv.clock + (r.inc || 0)) : null;
+  const m = {
+    id: `${r.url}#${i}`, url: r.url, ply: i, no: +fen.split(" ")[5], fen, color: mv.color, phase: phaseOf(fen), kind,
+    last: r.moves[i - 1]?.uci ?? null, san: mv.san, uci: mv.uci, best: bestLine[0].uci, bestSan: bestLine[0].san,
+    good: lines.filter(l => winPct(b, slope) - winPct(cp(l), slope) <= 4 && l.pv[0] !== mv.uci).map(l => l.pv[0]),
+    before: Math.round(winPct(b, slope)), after: Math.round(winPct(a, slope)), drop: winPct(b, slope) - winPct(a, slope), evalBefore: text(b), evalAfter: text(a), bestMate: b > 9000 ? 10000 - b : null,
+    lowTime: !!(base && mv.clock !== null && mv.clock < base * 0.1), rushed: spent !== null && spent < base / 150,
+  };
+  m.why = explain(m, fen, bestLine, refute, lost, lostLong, gain);
+  m.line = bestLine.slice(0, 6).map(({ san, uci, fen }) => ({ san, uci, fen }));
+  m.refute = refute.slice(0, 6).map(({ san, uci, fen }) => ({ san, uci, fen }));
+  return m;
+}
+
 export const HOW = { checkmated: "checkmate", resigned: "resignation", timeout: "timeout", abandoned: "abandonment", agreed: "agreement", repetition: "repetition", stalemate: "stalemate", insufficient: "not enough pieces", timevsinsufficient: "timeout with too few pieces", "50move": "the 50-move rule" };
 
+// chess.com's own accuracy for a game that has been through its Game Review, or null. It can appear later than our review, so read it from the newest copy of the game.
+export function siteAccuracy(raw, user) {
+  const a = raw.accuracies, white = raw.white.username.toLowerCase() === user.toLowerCase();
+  return Number.isFinite(a?.white) && Number.isFinite(a?.black) ? { me: white ? a.white : a.black, opp: white ? a.black : a.white } : null;
+}
 // Cheap facts about a game that need no engine.
 export function gameInfo(raw, user) {
   const white = raw.white.username.toLowerCase() === user.toLowerCase();
@@ -87,7 +157,7 @@ export function gameInfo(raw, user) {
   const result = me.result === "win" ? "win" : op.result === "win" ? "loss" : "draw";
   let o = (raw.eco || raw.pgn.match(/\[ECOUrl "([^"]+)"/)?.[1] || "").split("/").pop().split(/-?\d+\./)[0].replace(/-/g, " ").trim();
   o = o.match(/^.*?\b(?:Defense|Opening|Game|Gambit|Attack|System)\b/)?.[0] || o || "Unknown opening";
-  return { url: raw.url, end: raw.end_time, tc: raw.time_class, color: white ? "w" : "b", opponent: op.username, oppRating: op.rating, rating: me.rating, result, how: HOW[result === "win" ? op.result : me.result] || "", opening: o };
+  return { url: raw.url, end: raw.end_time, tc: raw.time_class, color: white ? "w" : "b", opponent: op.username, oppRating: op.rating, rating: me.rating, result, how: HOW[result === "win" ? op.result : me.result] || "", opening: o, siteAccuracy: siteAccuracy(raw, user) };
 }
 
 export async function reviewGame(raw, user, pool, prio, onProgress = () => {}) {
@@ -102,113 +172,104 @@ export async function reviewGame(raw, user, pool, prio, onProgress = () => {}) {
   const moves = h.map(m => ({ san: m.san, uci: m.lan, color: m.color, fen: m.after, clock: clocks[m.after] ?? null }));
   const start = h[0]?.before ?? c.fen(), fens = [start, ...moves.map(m => m.fen)];
   const out = { v: VERSION, ...info, start, moves, win: Array(fens.length).fill(null), evals: Array(fens.length).fill(""), mistakes: [], accuracy: null, topMoves: 0, myMoves: 0, phases: {}, short: moves.length < 6, grades: [], notes: [], lines: [], oppAccuracy: null, counts: { me: {}, opp: {} } };
-  const best = [], gaps = [], only = [];
-  const mine = f => f.split(" ")[1] === me ? 1 : -1;
+  const [, base, inc] = (raw.time_control || "").match(/^(\d+)(?:\+(\d+))?$/) || [];
+  if (base) { out.base = +base; out.inc = +(inc || 0); }
+  const slope = slopeFor(info.rating), pct = c => winPct(c, slope), last = moves.length - 1, ended = over(fens.at(-1));
+  const sign = i => moves[i].color === me ? 1 : -1, toMove = fens.map(f => f.split(" ")[1] === me ? 1 : -1);
+  const looks = [], level = []; // every line the engine gave for a position, and how long it looked: 1 SCAN, 2 CLOSE, 3 DEEP
+  out.cp = Array(fens.length).fill(null); out.second = Array(fens.length).fill(null); // scores of the best and second-best move, from your side
+  async function look(i, n) {
+    const r = await pool.run(fens[i], ...[SCAN, CLOSE, DEEP][n - 1], prio);
+    level[i] = n; if (!r.lines.length) return;
+    looks[i] = r.lines; out.lines[i] = r.lines[0].pv.slice(0, 11);
+    out.cp[i] = toMove[i] * cp(r.lines[0]); out.second[i] = r.lines[1] ? toMove[i] * cp(r.lines[1]) : null;
+    out.win[i] = pct(out.cp[i]); out.evals[i] = text(out.cp[i]);
+  }
   let done = 0;
   await Promise.all(fens.map(async (fen, i) => {
-    let score;
-    const g = i === fens.length - 1 ? new Chess(fen) : null;
-    if (g?.isCheckmate()) { score = -mine(fen) * 10000; out.evals[i] = "checkmate"; }
-    else if (g?.isGameOver()) { score = 0; out.evals[i] = "draw"; }
-    else {
-      const r = await pool.run(fen, SCAN, 2, prio);
-      score = mine(fen) * (r.lines[0] ? cp(r.lines[0]) : 0);
-      out.evals[i] = text(score); best[i] = r.best;
-      out.lines[i] = r.lines[0]?.pv.slice(0, 8) ?? [];
-      only[i] = r.lines.length === 1; gaps[i] = r.lines[1] ? winPct(cp(r.lines[0])) - winPct(cp(r.lines[1])) : null;
-    }
-    out.win[i] = winPct(score);
-    onProgress(++done / fens.length * 0.8, out);
+    if (i === last + 1 && ended) {
+      const mate = new Chess(fen).isCheckmate();
+      out.cp[i] = mate ? -toMove[i] * 10000 : 0; out.evals[i] = mate ? "checkmate" : "draw"; out.win[i] = pct(out.cp[i]); level[i] = 9;
+    } else await look(i, 1);
+    out.cp[i] ??= 0; out.win[i] ??= 50;
+    onProgress(++done / fens.length * 0.7, out);
   }));
 
-  const [, base, inc] = (raw.time_control || "").match(/^(\d+)(?:\+(\d+))?$/) || [];
-  const suspects = [], drops = [];
-  let prev = base ? +base : null;
+  // Look longer only where it can change a grade: mistakes, moves close to a cut-off, and moves that may be great or brilliant.
+  const sacs = {}, near = (x, line, by) => Math.abs(x - line) < by;
+  for (let round = 0; round < 2; round++) {
+    const want = [], ask = (i, n) => { if (!(level[i] >= n)) want[i] = Math.max(want[i] || 0, n); }, drops = dropsOf(out);
+    moves.forEach((m, i) => {
+      const d = drops[i], special = specialGap(out, i, slope);
+      if (m.san.endsWith("#")) return;
+      if (d >= MISTAKE) { ask(i, sign(i) > 0 ? 3 : 2); ask(i + 1, 2); }
+      else if (near(d, INACCURACY, 2) || near(d, MISTAKE, 3)) { ask(i, 2); ask(i + 1, 2); }
+      else if (special !== null && near(special, greatGap(slope), 4)) ask(i, 2);
+      if (d < 4 && (sacs[i] ??= sacrifice(fens[i], m.uci, m.fen, m.color) || false)) { ask(i, 2); ask(i + 1, 2); }
+    });
+    const list = Object.keys(want).map(Number); let n = 0;
+    await Promise.all(list.map(async i => { await look(i, want[i]); onProgress(0.7 + 0.15 * (round + ++n / list.length), out); }));
+  }
+
+  const drops = dropsOf(out);
   moves.forEach((m, i) => {
-    const mine_ = m.color === me, sign = mine_ ? 1 : -1;
-    drops[i] = best[i] === m.uci ? 0 : Math.max(0, sign * (out.win[i] - out.win[i + 1]));
-    const s = { i, mine: mine_, ph: phaseOf(fens[i]), spent: null, clock: m.clock };
-    if (mine_) {
-      out.myMoves++; out.phases[s.ph] = (out.phases[s.ph] || 0) + 1;
-      if (best[i] === m.uci) out.topMoves++;
-      if (m.clock !== null && prev !== null) s.spent = Math.max(0, prev - m.clock + +(inc || 0));
-      prev = m.clock;
-    }
-    if (drops[i] >= MISTAKE && !(i === moves.length - 1 && new Chess(m.fen).isGameOver())) suspects.push(s);
+    if (m.color !== me) return;
+    const ph = phaseOf(fens[i]); out.phases[ph] = (out.phases[ph] || 0) + 1; out.myMoves++;
+    if (out.lines[i]?.[0] === m.uci) out.topMoves++;
+    if (drops[i] >= MISTAKE && !(i === last && ended)) out.mistakes.push({ ...mistakeOf(out, i, out.cp[i], out.cp[i + 1], fens[i], looks[i]), drop: drops[i] });
   });
-
-  let checked = 0;
-  const found = await Promise.all(suspects.map(async s => {
-    const fen = fens[s.i], mv = moves[s.i];
-    const [top, aft] = await Promise.all([s.mine ? pool.run(fen, DEEP, 4, prio) : pool.run(fen, LIGHT, 1, prio), pool.run(mv.fen, s.mine ? CHECK : LIGHT, 1, prio)]);
-    onProgress(0.8 + 0.2 * ++checked / suspects.length, out);
-    if (!top.lines.length || !aft.lines.length) return null;
-    const b = cp(top.lines[0]), a = -cp(aft.lines[0]), wb = winPct(b), wa = winPct(a);
-    // The deeper look replaces the quick one, whether or not it confirms the mistake.
-    const same = top.lines[0].pv[0] === mv.uci;
-    s.deep = s.mine ? [wb, wa] : [100 - wb, 100 - wa];
-    drops[s.i] = same ? 0 : Math.max(0, wb - wa);
-    out.lines[s.i] = top.lines[0].pv.slice(0, 8); out.lines[s.i + 1] = aft.lines[0].pv.slice(0, 8);
-    if (!s.mine || wb - wa < MISTAKE || same) return null;
-    const bestLine = lineOf(fen, top.lines[0].pv, 10), refute = lineOf(fen, [mv.uci, ...aft.lines[0].pv], 11);
-    const lost = swing(refute, me, 2), lostLong = swing(refute, me, 6), gain = swing(bestLine, me, 5);
-    const mateFor = x => x > 9000, mateAgainst = x => x < -9000;
-    const kind = mateFor(b) && !mateFor(a) ? "Missed checkmate"
-      : mateAgainst(a) && !mateAgainst(b) ? "Walked into checkmate"
-      : lost <= -2 && gain > lost ? "Hung material"
-      : gain >= 2 && gain > lostLong ? "Missed winning material"
-      : lostLong <= -2 && gain > lostLong ? "Allowed a tactic"
-      : Math.min(lost, lostLong) <= -1 && gain > Math.min(lost, lostLong) ? "Lost a pawn" : "Positional slip";
-    const m = {
-      id: `${info.url}#${s.i}`, url: info.url, ply: s.i, no: +fen.split(" ")[5], fen, color: me, phase: s.ph, kind,
-      last: moves[s.i - 1]?.uci ?? null, san: mv.san, uci: mv.uci, best: bestLine[0].uci, bestSan: bestLine[0].san,
-      good: top.lines.filter(l => wb - winPct(cp(l)) <= 4 && l.pv[0] !== mv.uci).map(l => l.pv[0]),
-      before: Math.round(wb), after: Math.round(wa), drop: wb - wa, evalBefore: text(b), evalAfter: text(a), bestMate: mateFor(b) ? 10000 - b : null,
-      lowTime: !!(base && s.clock !== null && s.clock < base * 0.1), rushed: !!(base && s.spent !== null && s.spent < base / 150),
-    };
-    m.why = explain(m, fen, bestLine, refute, lost, lostLong, gain);
-    m.line = bestLine.slice(0, 6).map(({ san, uci, fen }) => ({ san, uci, fen }));
-    m.refute = refute.slice(0, 6).map(({ san, uci, fen }) => ({ san, uci, fen }));
-    return m;
-  }));
-  // One set of numbers for everything on screen: the deeper look wins, then drops are read off it.
-  for (const s of suspects) if (s.deep) out.win[s.i + 1] = s.deep[1];
-  for (const s of suspects) if (s.deep) out.win[s.i] = s.deep[0];
-  moves.forEach((m, i) => { drops[i] = out.lines[i]?.[0] === m.uci ? 0 : Math.max(0, (m.color === me ? 1 : -1) * (out.win[i] - out.win[i + 1])); });
-  out.mistakes = found.filter(m => m && drops[m.ply] >= MISTAKE)
-    .map(m => ({ ...m, before: Math.round(out.win[m.ply]), after: Math.round(out.win[m.ply + 1]), drop: drops[m.ply] }));
-  const avg = mineOnly => {
-    const a = moves.flatMap((m, i) => (m.color === me) === mineOnly ? [Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * drops[i]) - 3.1669))] : []);
+  // Lichess's accuracy formula, on Lichess's own curve, which is what it was made for.
+  const avg = mine => {
+    const a = moves.flatMap((m, i) => (m.color === me) !== mine ? [] : [Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * (drops[i] && Math.max(0, sign(i) * (winPct(out.cp[i]) - winPct(out.cp[i + 1]))))) - 3.1669))]);
     return a.length ? Math.round(a.reduce((x, y) => x + y) / a.length) : null;
   };
   out.accuracy = avg(true); out.oppAccuracy = avg(false);
+
   const mistakeAt = Object.fromEntries(out.mistakes.map(m => [m.ply, m]));
   moves.forEach((m, i) => {
-    const isMine = m.color === me, k = mistakeAt[i], d = drops[i], own = isMine ? out.win[i] : 100 - out.win[i];
-    const isBest = d === 0 && out.lines[i]?.[0] === m.uci || m.san.endsWith("#");
+    const mine = m.color === me, own = j => mine ? out.win[j] : 100 - out.win[j], d = drops[i], after = own(i + 1);
     const recapture = m.san.includes("x") && moves[i - 1]?.san.includes("x") && moves[i - 1].uci.slice(2, 4) === m.uci.slice(2, 4);
-    let grade = only[i] && !m.san.endsWith("#") ? "forced"
-      : isBest ? (gaps[i] >= 12 && !recapture && own > 10 && own < 97 ? "great" : "best")
-      : k?.kind.startsWith("Missed") ? "miss"
-      : d >= BLUNDER ? "blunder" : d >= MISTAKE ? "mistake" : d >= 5 ? "inaccuracy" : d >= 2 ? "good" : "excellent";
-    // Brilliant: a sound piece sacrifice that is the best move or very close, in a game that wasn't already won.
-    const after = isMine ? out.win[i + 1] : 100 - out.win[i + 1];
-    const sac = ["great", "best", "excellent"].includes(grade) && !recapture && after >= 45 && own < 95 ? sacrifice(fens[i], m.uci, m.fen, m.color) : null;
-    if (sac) grade = "brilliant";
+    const isBest = out.lines[i]?.[0] === m.uci || m.san.endsWith("#"), only = out.second[i] === null, gap = specialGap(out, i, slope);
+    // What you'd have had without this move: the next best one, or the best one if this wasn't it.
+    const without = m.san.endsWith("#") ? 100 : isBest ? (only ? 0 : mine ? pct(out.second[i]) : 100 - pct(out.second[i])) : own(i);
+    let grade = m.san.endsWith("#") ? "best" : only ? "forced" : isBest ? "best" : plain(d), sac = null, chance = false;
+    if (["best", "excellent"].includes(grade) && !m.san.endsWith("#")) {
+      // Brilliant: a sound piece sacrifice, the best move or nearly, that doesn't leave you worse, when you weren't winning easily anyway.
+      if (!recapture && after >= 45 && without < WON) sac = (sacs[i] ??= sacrifice(fens[i], m.uci, m.fen, m.color) || false) || null;
+      if (sac) grade = "brilliant";
+      // Great: the only good move, unless it was the obvious one.
+      else if (gap !== null && gap >= greatGap(slope) && after >= 40 && without < WON && !recapture && !freebie(fens[i], m.uci)) grade = "great";
+    }
+    if (d >= MISTAKE && grade !== "best") {
+      // Miss: a winning chance passed up by a move that does no harm of its own.
+      const s = mine ? 1 : -1, x = consequences(out, i, fens[i], s * out.cp[i], s * out.cp[i + 1]), took = h[i - 1]?.captured ? VAL[h[i - 1].captured] : 0;
+      chance = i > 0 && own(i) - own(i - 1) >= MISTAKE - 2;
+      if (!x.mated && Math.min(x.lost, x.lostLong) >= 0 && (x.mate || own(i) >= 60 && after >= 35 && (chance || x.gain - took >= 2))) grade = "miss";
+    }
     // Tricky: not the top move, but every reply except one lets the position slip, and that reply isn't a plain recapture.
-    const answer = out.lines[i + 1]?.[0], obvious = !answer || only[i + 1] || answer.slice(2, 4) === m.uci.slice(2, 4) || freebie(m.fen, answer);
-    if (["good", "inaccuracy"].includes(grade) && gaps[i + 1] >= MISTAKE && !obvious && after >= 25 && after <= 90) grade = "tricky";
+    const answer = out.lines[i + 1]?.[0], replyGap = i < last ? specialGap(out, i + 1, slope, true) : null;
+    const obvious = !answer || answer.slice(2, 4) === m.uci.slice(2, 4) || freebie(m.fen, answer);
+    if (["good", "inaccuracy"].includes(grade) && replyGap >= MISTAKE && !obvious && after >= 25 && after <= 90) grade = "tricky";
     out.grades[i] = grade;
-    const c = out.counts[isMine ? "me" : "opp"]; c[grade] = (c[grade] || 0) + 1;
-    out.notes[i] = describe({ fen: fens[i], san: m.san, uci: m.uci, after: m.fen, mine: isMine, color: m.color, grade, before: out.win[i], now: out.win[i + 1],
-      best: lineOf(fens[i], out.lines[i] || [], 8), reply: lineOf(m.fen, out.lines[i + 1] || [], 8), gap: gaps[i], mistake: k || null, sac,
+    const c = out.counts[mine ? "me" : "opp"]; c[grade] = (c[grade] || 0) + 1;
+    out.notes[i] = describe({ fen: fens[i], san: m.san, uci: m.uci, after: m.fen, mine, color: m.color, grade, before: out.win[i], now: out.win[i + 1],
+      best: lineOf(fens[i], out.lines[i] || [], 8), reply: lineOf(m.fen, out.lines[i + 1] || [], 8), gap, mistake: mistakeAt[i] || null, sac, chance,
       last: i ? { to: moves[i - 1].uci.slice(2, 4), captured: h[i - 1].captured ?? null } : null });
   });
+  out.lines = out.lines.map(l => l.slice(0, 8));
   settle(addBook(out));
   out.lesson = lessonOf(out);
   onProgress(1, out);
   return out;
 }
+const WON = 85; // from here on a game counts as already won
+// How far behind the second-best move is when the best one was played (or for the side to reply, if any), in points for the side to move. null if it wasn't, or there was no choice.
+function specialGap(r, i, slope, any) {
+  if (r.second[i] === null || !any && r.lines[i]?.[0] !== r.moves[i]?.uci) return null;
+  return Math.abs(winPct(r.cp[i], slope) - winPct(r.second[i], slope));
+}
+// chess.com is more generous with great moves for newer players. The flatter curve alone would do the opposite, so this line shrinks along with it.
+const greatGap = slope => MISTAKE * slope / LICHESS;
 
 export const HABIT = {
   "Hung material": ["Check what they can take", "Before you let go of a piece, look at every capture your opponent will have. This one habit stops most lost pieces."],
