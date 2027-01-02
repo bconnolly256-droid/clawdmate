@@ -164,7 +164,7 @@ const words = g => ({ win: `You beat ${g.opponent}`, loss: `You lost to ${g.oppo
 const GRADE = {
   brilliant: ["Brilliant", "!!", "is brilliant"], tricky: ["Tricky", "!?", "is a tricky move"],
   book: ["Book", "", "is a book move"], great: ["Great", "!", "is a great move"], best: ["Best", "★", "is the best move"], excellent: ["Excellent", "✓", "is excellent"], good: ["Good", "✓", "is a good move"], forced: ["Forced", "→", "is the only legal move"],
-  inaccuracy: ["Inaccuracy", "?!", "is an inaccuracy"], mistake: ["Mistake", "?", "is a mistake"], miss: ["Missed chance", "✕", "misses a chance"], blunder: ["Blunder", "??", "is a blunder"],
+  inaccuracy: ["Inaccuracy", "?!", "is an inaccuracy"], mistake: ["Mistake", "?", "is a mistake"], miss: ["Miss", "✕", "misses a chance"], blunder: ["Blunder", "??", "is a blunder"],
 };
 const badge = (g, tag = "span") => el(tag, { className: `cb g-${g}`, textContent: GRADE[g][1], ariaHidden: "true" });
 let partial = null, best = false, bestAt = 0, movesFor = null;
@@ -227,9 +227,9 @@ function summary() {
   const tr = (cells, cls = "") => el("tr", { className: cls }, ...cells);
   const site = g.siteAccuracy, counts = !r.short && el("table", { className: "cmp" },
     el("thead", {}, tr([el("th", { textContent: "" }), el("th", { textContent: "You" }), el("th", { textContent: g.opponent })])),
-    el("tbody", {}, tr([el("th", { textContent: site ? "Accuracy (from chess.com)" : "Accuracy (our estimate)" }), el("td", { textContent: site ? site.me : r.accuracy ?? "–" }), el("td", { textContent: site ? site.opp : r.oppAccuracy ?? "–" })], "big"),
+    el("tbody", {}, tr([el("th", { textContent: site ? "Accuracy (from chess.com)" : "Accuracy (our estimate)" }), el("td", { textContent: site ? site.me.toFixed(1) : r.accuracy ?? "–" }), el("td", { textContent: site ? site.opp.toFixed(1) : r.oppAccuracy ?? "–" })], "big"),
       ...[["brilliant"], ["great"], ["best"], ["good", "excellent", "forced"], ["book"], ["tricky"], ["inaccuracy"], ["mistake"], ["miss"], ["blunder"]].map(k => tr([el("th", {}, badge(k[0]), GRADE[k[0]][0]), el("td", { textContent: n("me", ...k) }), el("td", { textContent: n("opp", ...k) })]))));
-  if (counts) { const more = el("details", { className: "more", open: detail }, el("summary", { textContent: "Accuracy and move counts" }), counts); more.ontoggle = () => { detail = more.open; }; s.append(more); }
+  if (counts) { const more = el("details", { className: "tally", open: detail }, el("summary", { textContent: "Accuracy and move counts" }), counts); more.ontoggle = () => { detail = more.open; }; s.append(more); }
   const q = `Please coach me on this chess game. I was ${r.color === "w" ? "White" : "Black"} and I ${{ win: "won", loss: "lost", draw: "drew" }[r.result]}. Moves: ${pgnText(r)}. Stockfish says my costliest moves were: ${ranked(r).map(m => `${m.no}${m.color === "w" ? "." : "..."} ${m.san} (better was ${m.bestSan})`).join(", ") || "none"}. ${aboutMe()}Explain in plain language, without chess jargon, what I should learn from it and how it fits my usual habits.`;
   s.append(el("div", { className: "row" }, el("a", { className: "btn", textContent: "Ask Claude about this game", target: "_blank", rel: "noopener", href: "https://claude.ai/new?q=" + encodeURIComponent(q) }),
     ...(r.url.startsWith("https://www.chess.com/") ? [el("a", { className: "btn", textContent: "Open on chess.com", target: "_blank", rel: "noopener", href: r.url })] : [])));
