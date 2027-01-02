@@ -7,7 +7,7 @@
 <link rel="apple-touch-icon" href="icon-180.png"><link rel="manifest" href="manifest.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Clawdmate">
 <meta name="description" content="Reviews your finished chess.com games move by move, for free.">
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="board.css"><link rel="stylesheet" href="practice.css"><link rel="stylesheet" href="stats.css"><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="buddy.css">
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="board.css"><link rel="stylesheet" href="practice.css"><link rel="stylesheet" href="stats.css"><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="home.css"><link rel="stylesheet" href="buddy.css">
 </head><body>
 <header class="top"><strong class="brand"><span id="logo"></span>Clawdmate</strong><div class="acct"><button id="sound" class="icon"></button><button id="who" class="who" hidden></button></div></header>
 <div id="toast" class="toast" role="status" hidden><span></span><button></button></div>
@@ -16,6 +16,7 @@
 <label for="user">chess.com username</label>
 <div class="row"><input id="user" autocomplete="off" autocapitalize="off" spellcheck="false" required maxlength="40"><button class="primary" id="go">Load my games</button></div>
 <p id="loginmsg" class="err" role="alert"></p></form></section>
+<section id="home" hidden></section>
 <section id="review" hidden><div class="review" data-mode="report">
 <div class="head"><div id="intro"><h1 id="title"></h1><p class="sub" id="meta"></p><div id="tip" class="stack"></div></div>
 <div id="coach" class="msg" aria-live="polite" hidden><span id="cbud"></span><div class="say"><div class="top3"><span id="cbadge" class="cb" aria-hidden="true"></span><h2 id="chead"></h2><span id="cpct" class="num"></span></div><p id="ctext"></p></div></div></div>
@@ -28,7 +29,7 @@
 </div></section>
 <section id="practice" hidden></section><section id="games" hidden></section><section id="progress" hidden></section>
 </main>
-<nav id="nav" hidden><a href="#review">Review</a><a href="#practice">Practice</a><a href="#games">Games</a><a href="#progress">Progress</a></nav>
+<nav id="nav" hidden><a href="#home">Home</a><a href="#review">Review</a><a href="#practice">Practice</a><a href="#games">Games</a><a href="#progress">Progress</a></nav>
 <script type="module" src="app.js"></script>
 <script>if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 </body></html>

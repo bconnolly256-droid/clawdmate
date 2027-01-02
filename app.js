@@ -1,20 +1,22 @@
 import { Board, Graph } from "./board.js";
-import { Drill, mountPractice, lookAt } from "./practice.js";
+import { Drill, mountPractice, lookAt, doneToday, SET } from "./practice.js";
 import { PlayOn } from "./play.js";
 import { mountGames, mountProgress } from "./stats.js";
+import { mountHome } from "./home.js";
+import { remember, profile } from "./memory.js";
 import { Pool } from "./engine.js";
 import { avatar, setMood, act, look, message, react, MOOD, BUDDY, soundButton } from "./buddy.js";
 import { play } from "./sound.js";
 import { reviewGame, gameInfo, lineOf, upgrade, VERSION, BLUNDER } from "./review.js";
 import { HABITS, habitOf, study, portrait, getFocus, setFocus, earlier, recurrence, takeaway, kept } from "./coach.js";
-import { fetchGames, put, get, reviewsOf, local, Friendly } from "./store.js";
+import { fetchGames, put, get, change, reviewsOf, local, Friendly } from "./store.js";
 
-const $ = id => document.getElementById(id), KEEP = 30, MORE = 50, TABS = ["review", "practice", "games", "progress"];
+const $ = id => document.getElementById(id), KEEP = 30, MORE = 50, TABS = ["home", "review", "practice", "games", "progress"];
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const phone = matchMedia("(pointer:coarse)").matches;
 const pool = new Pool(phone ? 2 : Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 2)));
 
-let user = null, session = 0, games = [], reviews = new Map(), jobs = new Map(), failed = new Map(), openUrl = null, ply = 0, mode = "report", moment = -1, pct = 0, greet = false;
+let user = null, session = 0, games = [], reviews = new Map(), jobs = new Map(), failed = new Map(), redone = new Set(), memory = null, openUrl = null, ply = 0, mode = "report", moment = -1, pct = 0, greet = false;
 
 // On wide screens the tabs sit in the header; on phones they stay at the bottom.
 const wide = matchMedia("(min-width:860px)");
@@ -31,18 +33,20 @@ const list = () => games.map(g => reviews.get(g.url)).filter(Boolean);
 const studied = () => study(list()), focus = () => getFocus(user);
 const practice = mountPractice($("practice"), { getReviews: list, getFocus: () => user && focus(), playFrom: fen => { location.hash = "review"; tab("review"); playFrom(fen); } });
 const gamesView = mountGames($("games"), { onOpen: url => { openGame(url); location.hash = "review"; }, onMore: more });
+const onPractice = key => { practice.setKind(key); location.hash = "practice"; }, onSee = (url, ply) => { location.hash = "review"; tab("review"); openGame(url); go(ply); };
+const homeView = mountHome($("home"), { onReview: url => { openGame(url); location.hash = "review"; }, onSee, onPractice, onProgress: () => { location.hash = "progress"; } });
 const progressView = mountProgress($("progress"), {
-  onPractice: key => { practice.setKind(key); location.hash = "practice"; },
-  onSee: (url, ply) => { location.hash = "review"; tab("review"); openGame(url); go(ply); },
+  onPractice, onSee,
   onFocus: key => { setFocus(user, key, games[0].end_time); lists(); scrollTo(0, 0); },
 });
 
 /* ---------- navigation ---------- */
 function tab(name = location.hash.slice(1)) {
   cue(); if (!user) return;
-  if (!TABS.includes(name)) name = "review";
+  if (!TABS.includes(name)) name = "home";
   for (const t of TABS) $(t).hidden = t !== name;
   document.querySelectorAll("nav a").forEach(a => a.hash === "#" + name ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+  if (name === "home") home();
   if (name === "practice") practice.refresh();
   if (name === "review") draw();
 }
@@ -58,11 +62,12 @@ function toast(text, label, act) {
 /* ---------- loading ---------- */
 async function start(name) {
   const me = ++session; user = name.toLowerCase();
-  games = []; reviews = new Map(); jobs = new Map(); failed = new Map(); openUrl = null;
+  games = []; reviews = new Map(); jobs = new Map(); failed = new Map(); redone = new Set(); memory = null; openUrl = null;
   for (const saved of await reviewsOf(user) || []) {
     const old = saved.v !== VERSION, r = upgrade(saved); if (!r) continue;
     reviews.set(r.url, r); if (old) put(`r|${user}|${r.url}`, r);
   }
+  await learn([...reviews.values()], user, me);
   let fresh;
   try { fresh = await fetchGames(user, want); put("g|" + user, fresh); }
   catch (e) {
@@ -76,7 +81,17 @@ async function start(name) {
   $("welcome").hidden = true; $("nav").hidden = $("who").hidden = false; $("who").textContent = `${name} (change)`;
   openGame(games[0].url); tab(); lists(); background(me);
 }
+// His memory outlives the reviews: every finished review is added to what's already saved.
+async function learn(rs, who, me) {
+  let m; await change("mem|" + who, old => m = remember(old, rs));
+  if (me === session) memory = m || remember(memory, rs);
+}
+function home() {
+  const todo = games.slice(0, KEEP), done = todo.filter(g => reviews.has(g.url) || failed.has(g.url)).length;
+  homeView.set({ user, games, reviews: list(), memory, focus: focus(), today: { done: doneToday(), goal: SET }, working: done < todo.length ? { done, total: todo.length } : null });
+}
 function lists() {
+  home();
   gamesView.set({ games, reviews, busyUrl: [...jobs.keys()][0] ?? null, user, onMore: more, hasMore });
   progressView.set({ reviews: list(), focus: focus(), total: Math.max(Math.min(games.length, KEEP), list().length) });
 }
@@ -105,15 +120,16 @@ async function refresh() {
 }
 document.addEventListener("visibilitychange", refresh); addEventListener("focus", refresh); setInterval(refresh, 45000);
 
-function review(url) {
-  if (reviews.has(url)) return Promise.resolve(reviews.get(url));
+// redo: reviews a game again that was saved by an older version, while the old review stays in use.
+function review(url, redo = false) {
+  if (reviews.has(url) && !redo) return Promise.resolve(reviews.get(url));
   if (jobs.has(url)) return jobs.get(url);
   const raw = games.find(g => g.url === url), me = session, who = user;
-  const prio = () => me !== session ? 99 : url === openUrl ? 0 : 1;
-  const job = reviewGame(raw, who, pool, prio, (p, partial) => { if (url === openUrl && me === session) { pct = p; live(partial); } })
-    .then(r => { put(`r|${who}|${url}`, r); if (me === session) reviews.set(url, r); return r; })
-    .catch(e => { console.error(e); if (me === session) failed.set(url, true); return null; })
-    .finally(() => { if (me !== session) return; jobs.delete(url); lists(); if (!$("practice").hidden) practice.refresh(); if (url === openUrl && mode === "report") draw(); else if (reviews.has(url)) act(logo, "nod"); });
+  const prio = () => me !== session ? 99 : redo ? 2 : url === openUrl ? 0 : 1;
+  const job = reviewGame(raw, who, pool, prio, (p, partial) => { if (url === openUrl && me === session && !redo) { pct = p; live(partial); } })
+    .then(async r => { put(`r|${who}|${url}`, r); if (me === session) reviews.set(url, r); await learn([r], who, me); return r; })
+    .catch(e => { console.error(e); if (me === session && !redo) failed.set(url, true); return null; })
+    .finally(() => { if (me !== session) return; jobs.delete(url); lists(); if (!$("practice").hidden) practice.refresh(); if (url === openUrl && mode === "report") draw(); else if (reviews.has(url) && !redo) act(logo, "nod"); });
   jobs.set(url, job); lists();
   return job;
 }
@@ -125,9 +141,16 @@ async function background(me) {
     if (!next || me !== session) break;
     await review(next.url);
   }
-  if (looping === me) looping = 0;
   // Once there's enough to go on, settle on one habit, so later games can be measured against it.
   if (me === session && !focus()) { const s = studied(), top = s.habits.find(h => h.games > 1); if (top && s.games.length >= 8) { setFocus(user, top.key, games[0].end_time); lists(); if (mode === "report") draw(); } }
+  // Then the saved reviews an older version made, newest first, as long as no new game is waiting.
+  for (;;) {
+    const old = me === session && games.slice(0, KEEP).find(g => reviews.get(g.url)?.stale && !redone.has(g.url));
+    if (!old) break;
+    redone.add(old.url); await review(old.url, true);
+    if (me === session && games.slice(0, KEEP).some(g => !reviews.has(g.url) && !failed.has(g.url))) { looping = 0; return background(me); }
+  }
+  if (looping === me) looping = 0;
 }
 
 /* ---------- review screen ---------- */
@@ -164,6 +187,7 @@ function draw() {
 }
 
 /* the summary you land on */
+let detail = false;
 function summary() {
   const raw = games.find(g => g.url === openUrl); if (!raw) return;
   const g = gameInfo(raw, user), r = report(), s = $("sum"), tip = $("tip");
@@ -195,15 +219,17 @@ function summary() {
       el("span", {}, el("strong", { textContent: `Move ${m.no}: ${HABITS[habitOf(m).key].name}` }), el("span", { className: "sub", textContent: recurrence(studied(), m, r) || "First time in these games" })), el("span", { textContent: "›", ariaHidden: "true" })))));
   const n = (who, ...k) => k.reduce((t, x) => t + (r.counts[who][x] || 0), 0);
   const tr = (cells, cls = "") => el("tr", { className: cls }, ...cells);
-  if (!r.short) s.append(el("table", { className: "cmp" },
+  const site = g.siteAccuracy, counts = !r.short && el("table", { className: "cmp" },
     el("thead", {}, tr([el("th", { textContent: "" }), el("th", { textContent: "You" }), el("th", { textContent: g.opponent })])),
-    el("tbody", {}, tr([el("th", { textContent: "Accuracy (our estimate)" }), el("td", { textContent: r.accuracy ?? "–" }), el("td", { textContent: r.oppAccuracy ?? "–" })], "big"),
-      ...[["brilliant"], ["great"], ["best"], ["good", "excellent", "forced"], ["book"], ["tricky"], ["inaccuracy"], ["mistake"], ["miss"], ["blunder"]].map(k => tr([el("th", {}, badge(k[0]), GRADE[k[0]][0]), el("td", { textContent: n("me", ...k) }), el("td", { textContent: n("opp", ...k) })])))));
+    el("tbody", {}, tr([el("th", { textContent: site ? "Accuracy (from chess.com)" : "Accuracy (our estimate)" }), el("td", { textContent: site ? site.me : r.accuracy ?? "–" }), el("td", { textContent: site ? site.opp : r.oppAccuracy ?? "–" })], "big"),
+      ...[["brilliant"], ["great"], ["best"], ["good", "excellent", "forced"], ["book"], ["tricky"], ["inaccuracy"], ["mistake"], ["miss"], ["blunder"]].map(k => tr([el("th", {}, badge(k[0]), GRADE[k[0]][0]), el("td", { textContent: n("me", ...k) }), el("td", { textContent: n("opp", ...k) })]))));
+  if (counts) { const more = el("details", { className: "more", open: detail }, el("summary", { textContent: "Accuracy and move counts" }), counts); more.ontoggle = () => { detail = more.open; }; s.append(more); }
   const q = `Please coach me on this chess game. I was ${r.color === "w" ? "White" : "Black"} and I ${{ win: "won", loss: "lost", draw: "drew" }[r.result]}. Moves: ${pgnText(r)}. Stockfish says my costliest moves were: ${ranked(r).map(m => `${m.no}${m.color === "w" ? "." : "..."} ${m.san} (better was ${m.bestSan})`).join(", ") || "none"}. ${aboutMe()}Explain in plain language, without chess jargon, what I should learn from it and how it fits my usual habits.`;
   s.append(el("div", { className: "row" }, el("a", { className: "btn", textContent: "Ask Claude about this game", target: "_blank", rel: "noopener", href: "https://claude.ai/new?q=" + encodeURIComponent(q) }),
     ...(r.url.startsWith("https://www.chess.com/") ? [el("a", { className: "btn", textContent: "Open on chess.com", target: "_blank", rel: "noopener", href: r.url })] : [])));
 }
 const aboutMe = () => {
+  const about = memory && profile(memory); if (about) return `For context, here is how I usually play: ${about} `;
   const s = studied(), known = [...s.habits.slice(0, 3).map(h => `${HABITS[h.key].name.toLowerCase()} (in ${h.games} of ${s.games.length} games)`)].join(", "), more = portrait(s).slice(0, 4).map(f => f.title.toLowerCase()).join("; ");
   return known ? `For context, my most common mistakes lately: ${known}.${more ? ` Also true of me: ${more}.` : ""} ` : "";
 };

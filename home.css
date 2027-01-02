@@ -1,0 +1,23 @@
+/* Home. His bubble is the only filled box, so it's what you see first. */
+.home,.h-now,.h-you{display:grid;gap:28px;align-content:start}.home{max-width:620px;margin-inline:auto}
+.home h1{font-size:25px}.home h2{font-size:20px;overflow-wrap:anywhere}
+/* The same small square marks news and memories: green went well, amber didn't, gray is just a fact. */
+.h-news{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:8px}.h-news li{position:relative;padding-left:20px;line-height:1.4}
+.h-news li::before,.h-mark::before{content:"";display:block;width:9px;height:9px;border-radius:2px;background:var(--c)}.h-news li::before{position:absolute;left:0;top:.45em}
+.home .good{--c:var(--best)}.home .bad{--c:var(--warn)}.home .note{--c:var(--ink2)}
+.h-main>h2{font-size:15px;color:var(--ink2);font-weight:550}.h-main>p{margin-top:4px}.h-main>h2:not(:first-child){margin:24px 0 4px}
+.h-top{display:grid;gap:14px;margin-top:2px}.h-top h3{font-size:22px;line-height:1.25}.h-top .ask{font-size:20px;margin-top:6px}.h-top .dots i{flex-basis:20px;height:20px}
+.h-egs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:8px}.h-egs button{display:grid;align-content:start;justify-content:start;text-align:start;gap:0;padding:8px 12px;font-weight:400;overflow-wrap:anywhere;line-height:1.4}.h-egs strong{font-weight:600}
+.h-go{display:flex;align-items:center;gap:8px 16px}.h-go .primary{min-height:50px;padding-inline:24px}.h-go button{flex:none}
+.h-trait{display:flex;flex-wrap:wrap;gap:0 10px;align-items:baseline}.h-trait strong{font-weight:650}.h-tag{color:var(--c);font-size:14px;font-weight:550}
+.h-main details{border-top:1px solid var(--line)}.h-main summary{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:52px;padding:8px 2px;cursor:pointer;list-style:none;font-weight:550}
+.h-main summary::-webkit-details-marker{display:none}.h-main summary .sub{display:block;font-weight:400}.h-main summary .h-tag{margin-left:6px}.h-main summary::after{content:"›";transition:rotate .15s}.h-main [open] summary::after{rotate:90deg}
+.h-main summary:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:8px}.h-main .stack{padding:2px 2px 16px}
+.h-game{display:flex;align-items:center;gap:12px 16px;border-block:1px solid var(--line);padding:16px 0}.h-game>div{flex:1}.h-game h2{font-size:17px}.h-game button{flex:none}
+.h-style,.h-past{display:grid;gap:10px}.h-past ul{list-style:none;margin:0;padding:0}.h-past li+li{border-top:1px solid var(--line)}
+.h-past li>*{width:100%;display:flex;justify-content:flex-start;align-items:baseline;gap:12px;text-align:start;border:0;border-radius:0;background:none;padding:10px 2px;font-weight:400;line-height:1.4}
+.h-past li>*>:nth-child(2){flex:1;overflow-wrap:anywhere}.h-past .sub{display:block}.h-mark{flex:none}.h-past button:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.h-all{justify-self:start;border:0;background:none;color:var(--ink2);padding-inline:0;text-decoration:underline;text-underline-offset:3px}.h-all:hover{color:var(--ink)}
+@media(min-width:940px){.home{max-width:none;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:64px;padding-top:12px}.home h1{font-size:30px}}
+@media(min-width:940px){.h-game{border-top:0;padding-top:0}}
+@media(max-width:380px){.h-game{flex-wrap:wrap}.h-game>div{flex-basis:100%}}

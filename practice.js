@@ -33,8 +33,9 @@ export function progress(mistakes) {
 }
 
 // A small daily set feels doable; the full pile doesn't.
-const SET = 6, TODAY = "chess-coach:today", day = () => new Date().toDateString();
-const doneToday = () => { try { const t = JSON.parse(localStorage.getItem(TODAY)); return t?.day === day() ? t.n : 0; } catch { return 0; } };
+export const SET = 6;
+const TODAY = "chess-coach:today", day = () => new Date().toDateString();
+export const doneToday = () => { try { const t = JSON.parse(localStorage.getItem(TODAY)); return t?.day === day() ? t.n : 0; } catch { return 0; } };
 const countToday = () => { try { localStorage.setItem(TODAY, JSON.stringify({ day: day(), n: doneToday() + 1 })); } catch { /* as above */ } };
 
 /* ---------- the little guy ---------- */
