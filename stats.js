@@ -24,6 +24,13 @@ export function ago(sec) {
   return d.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(d.getFullYear() !== now.getFullYear() && { year: "numeric" }) });
 }
 
+// A row that folds open: a title, and a note that gives the gist while it's closed. open: the Set that remembers which rows are open.
+export function tuck(open, key, title, note, ...kids) {
+  const sum = el("summary", "", el("div", "", el("h3", "", title), note && el("p", "sub num", note))), d = el("details", "tuck", sum, el("div", "tuck-in", ...kids));
+  sum.dataset.k = key; d.open = open.has(key); d.ontoggle = () => { open[d.open ? "add" : "delete"](key); };
+  return d;
+}
+
 /* ---------- Games ---------- */
 const FILTERS = [["all", "All"], ["win", "Wins"], ["loss", "Losses"], ["draw", "Draws"]];
 const dayOf = sec => new Date(sec * 1000).setHours(0, 0, 0, 0);
@@ -128,15 +135,16 @@ function bars(rows) { // [label, value, text]
   }));
 }
 const tile = (big, label, note) => el("div", "", el("b", "num", big), el("strong", "", label), note && el("span", "sub", note));
-const card = (cls, title, ...kids) => el("section", "card " + cls, title && el("h2", "", title), ...kids);
+const part = (title, ...kids) => el("section", "part", el("h3", "", title), ...kids);
 const record = gs => ["win", "draw", "loss"].map(r => gs.filter(g => g.result === r).length);
 
 export function mountProgress(host, { onPractice, onSee, onFocus }) {
   const root = el("div", "pg");
   host.append(root);
-  let sig = "", opened = false, waved = false;
-  // He waves the first time his bubble comes into view, clear of the tabs at the bottom.
-  const hi = new IntersectionObserver(es => { if (!es.at(-1).isIntersecting) return; waved = true; hi.disconnect(); act(es.at(-1).target, "wave"); }, { threshold: .9, rootMargin: "0px 0px -72px" });
+  const open = new Set(); // the rows that are folded open
+  let sig = "", waved = false;
+  // He waves the first time his bubble comes into view.
+  const hi = new IntersectionObserver(es => { if (!es.at(-1).isIntersecting) return; waved = true; hi.disconnect(); act(es.at(-1).target, "wave"); }, { threshold: .9 });
 
   function draw(reviews, total, focus) {
     const games = reviews.filter(g => !g.short && g.accuracy !== null);
@@ -153,63 +161,66 @@ export function mountProgress(host, { onPractice, onSee, onFocus }) {
       return b;
     }));
 
-    // 1. The one habit to work on, and whether it's getting better
+    // 1. The one habit to work on, and whether it's getting better. The only box on the page.
     if (active) {
       const h = habit(st, active.key), H = HABITS[active.key], p = progressOn(st, active), top = st.habits[0]?.key === active.key;
       const row = games.slice(0, 20).reverse(), dots = el("div", "dots", ...row.map(g => { const i = el("i", h.urls.has(g.url) ? "hit" : ""); if (g.end > active.since) i.classList.add("new"); return i; }));
       const hits = row.filter(g => h.urls.has(g.url)).length;
       dots.setAttribute("role", "img"); dots.setAttribute("aria-label", `It happened in ${hits} of your last ${row.length} games.`);
       const next = st.habits.find(x => x.key !== active.key && x.games > 1);
-      const verdict = !p.now.n ? "Your next games will show whether it's working."
-        : p.verdict === "better" ? `It's working. Since you started on this: ${often(p.now)}. Before: ${often(p.was)}.`
-        : p.verdict === "worse" ? `It's happening more. Since you started on this: ${often(p.now)}. Before: ${often(p.was)}. Slow down and ask the question every move.`
-        : `Since you started on this: ${often(p.now)}. Before: ${often(p.was)}.${p.verdict === "early" ? " Too early to call." : " About the same so far."}`;
-      const go = button("Practice these", "primary", () => onPractice(active.key)); go.id = "practice-kind"; go.disabled = !h.hits.length;
-      out.push(el("section", "card focus", el("span", "sub", "Your focus"), el("h1", "", H.title),
-        el("p", "", `${H.name} came up in ${h.games} of your last ${n(N, "game")}${top && N > 1 && h.games > 1 ? " and is the one most worth fixing right now" : ""}. ${common(h).join(" ")}`),
-        el("div", "", el("p", "sub", "Ask yourself before every move"), el("p", "ask", H.ask)), el("p", "", H.how),
-        el("div", "", dots, el("p", "sub", `Your last games, newest on the right. Filled means it happened.${p.now.n ? " Underlined games came after you started on this." : ""}`)),
-        focus && el("p", "", verdict), N < 10 && el("p", "sub", `That's only ${n(N, "game")}, so treat this as a first look.`),
-        el("div", "row", go, p.verdict === "better" && next && button(`Next up: ${HABITS[next.key].name.toLowerCase()}`, "", () => onFocus(next.key)))));
-      if (h.hits.length) out.push(card("", "From your games", examples(h)));
+      const since = `Since you started on this: ${often(p.now)}. Before: ${often(p.was)}.`;
+      const verdict = !p.now.n ? ["Your next games will show whether it's working."]
+        : p.verdict === "better" ? [el("strong", "", "It's working."), ` ${since}`]
+        : p.verdict === "worse" ? [el("strong", "", "It's happening more."), ` ${since} Slow down and ask the question every move.`]
+        : [since + (p.verdict === "early" ? " Too early to call." : " About the same so far.")];
+      const go = button("Practice these", "primary", () => onPractice(active.key)); go.dataset.k = "practice"; go.disabled = !h.hits.length;
+      out.push(el("section", "card focus", el("div", "", el("p", "sub", "Your focus"), el("h1", "", H.title)),
+        el("div", "", el("p", "sub", "Ask yourself before every move"), el("p", "ask", H.ask)),
+        el("div", "", dots, el("p", "sub", `Your last ${n(row.length, "game")}, newest on the right`)),
+        focus && el("p", "", ...verdict), N < 10 && el("p", "sub", `That's only ${n(N, "game")}, so treat this as a first look.`),
+        el("div", "row", go, p.verdict === "better" && next && button(`Next up: ${HABITS[next.key].name.toLowerCase()}`, "", () => onFocus(next.key))),
+        tuck(open, "why", "Why this one, and how to fix it", "",
+          el("p", "", `${H.name} came up in ${h.games} of your last ${n(N, "game")}${top && N > 1 && h.games > 1 ? " and is the one most worth fixing right now" : ""}. ${common(h).join(" ")}`),
+          el("p", "", H.how),
+          h.hits.length > 0 && el("div", "", el("h4", "", "From your games"), examples(h)),
+          el("p", "sub", `In the row of squares, filled means it happened.${p.now.n ? " Underlined games came after you started on this." : ""}`))));
     } else out.push(el("section", "card focus", el("h1", "", "No big mistakes found"), el("p", "sub", `From ${n(N, "reviewed game")}.`)));
-
-    // What kind of player you are, in Clawdmate's words
-    const facts = portrait(st), side = (good, title) => { const fs = facts.filter(f => f.good === good).slice(0, 3); return fs.length && el("div", "facts " + (good ? "up" : "down"), el("h3", "", title), ...fs.map(f => el("div", "", el("strong", "", f.title), el("p", "", f.text)))); };
-    if (facts.length) out.push(message("happy", el("h2", "", "What I know about how you play"), side(true, "What you do well") || null, side(false, "What's holding you back") || null, el("p", "sub", `From your last ${n(N, "game")}. I update this after every game.`)));
 
     // 2. Three numbers
     const [w, d, l] = record(games), blunders = ms.filter(m => m.drop >= BLUNDER).length;
-    out.push(el("section", "card tiles",
+    out.push(el("section", "tiles",
       tile(`${w} of ${N}`, "Games won"),
       tile(`${Math.round(avg(games.map(g => g.accuracy)))}%`, "Accuracy", "Our estimate"),
       tile((blunders / N).toFixed(1), "Blunders a game")));
 
-    // 3. What's changing, and what already goes well
-    const moved = trends(st), said = [];
-    for (const t of [...moved.filter(t => t.change < 0).slice(0, 2), ...moved.filter(t => t.change > 0).slice(-2).reverse()])
-      said.push([t.change < 0 ? "Getting better" : "Slipping", `${HABITS[t.key].name}: ${often(t.now)} lately, ${often(t.was)} before that.`, t.change < 0]);
-    if (said.length) out.push(card("", "What's changing", el("ul", "said", ...said.map(([tag, text, good]) => el("li", good ? "up" : "down", el("strong", "", tag), el("span", "", text))))));
+    // 3. What kind of player you are, in Clawdmate's words. Each point opens up to show what it's based on.
+    const facts = portrait(st), side = (good, title) => { const fs = facts.filter(f => f.good === good).slice(0, 3); return fs.length ? el("div", "facts " + (good ? "up" : "down"), el("h3", "", title), ...fs.map(f => tuck(open, "fact " + f.title, f.title, "", el("p", "", f.text)))) : null; };
+    if (facts.length) out.push(message("happy", el("h2", "", "What I know about how you play"), side(true, "What you do well"), side(false, "What's holding you back"), el("p", "sub", `From your last ${n(N, "game")}. I update this after every game.`)));
 
-    // 4. Every habit, with its own examples
-    if (st.habits.length) out.push(card("habits", "All your habits", ...st.habits.map(h => {
-      const H = HABITS[h.key], bar = el("i"), d = el("details", "", el("summary", "", el("span", "", H.name), el("span", "num sub", `${h.games} of ${n(N, "game")}`), bar));
-      bar.style.setProperty("--w", `${100 * h.games / N}%`); bar.setAttribute("aria-hidden", "true");
-      d.ontoggle = () => { if (!d.open || d.children.length > 1) return; d.append(el("div", "stack", el("p", "ask", H.ask), el("p", "", H.how), examples(h),
+    // 4. Everything else is one line each until you open it
+    const list = el("div", "tucks"); out.push(list);
+    const moved = trends(st), better = moved.filter(t => t.change < 0).slice(0, 2), worse = moved.filter(t => t.change > 0).slice(-2).reverse();
+    if (better.length + worse.length) list.append(tuck(open, "changing", "What's changing", [better.length && `${better.length} getting better`, worse.length && `${worse.length} slipping`].filter(Boolean).join(", "),
+      el("ul", "said", ...[...better, ...worse].map(t => el("li", t.change < 0 ? "up" : "down", el("strong", "", t.change < 0 ? "Getting better" : "Slipping"), el("span", "", `${HABITS[t.key].name}: ${often(t.now)} lately, ${often(t.was)} before that.`))))));
+
+    // Every habit, with its own examples
+    if (st.habits.length) list.append(tuck(open, "habits", "All your habits", `${st.habits.length} seen in ${n(N, "game")}`, el("div", "habits", ...st.habits.map(h => {
+      const H = HABITS[h.key], key = "habit " + h.key, bar = el("i"), sum = el("summary", "", el("span", "", H.name), el("span", "num sub", `${h.games} of ${n(N, "game")}`), bar), d = el("details", "", sum);
+      bar.style.setProperty("--w", `${100 * h.games / N}%`); bar.setAttribute("aria-hidden", "true"); sum.dataset.k = key;
+      const fill = () => { if (d.children.length < 2) d.append(el("div", "stack", el("p", "ask", H.ask), el("p", "", H.how), examples(h),
         el("div", "row", button("Practice these", "", () => onPractice(h.key)), h.key !== active.key && button("Make this my focus", "", () => onFocus(h.key))))); };
+      d.ontoggle = () => { open[d.open ? "add" : "delete"](key); if (d.open) fill(); };
+      if (open.has(key)) { fill(); d.open = true; }
       return d;
-    })));
+    }))));
+
+    const cols = el("div", "cols");
     if (st.habits.length) {
       const a = el("a", "btn", "Ask Claude to coach me on this"); a.target = "_blank"; a.rel = "noopener"; a.href = "https://claude.ai/new?q=" + encodeURIComponent(askClaude(st, active));
       out.push(el("div", "row", a));
     }
-
-    // Everything else stays folded away
-    const cols = el("div", "cols"), sum = el("summary", "", "More detail"), det = el("details", "", sum, cols);
-    sum.id = "more-detail"; det.open = opened; det.ontoggle = () => { opened = det.open; };
-    out.push(det);
     const winning = games.filter(g => Math.max(...g.win.filter(x => x !== null)) >= 85), slipped = winning.filter(g => g.result !== "win").length;
-    cols.append(card("", "Results", el("dl", "", el("dt", "", "Won–drew–lost"), el("dd", "num", `${w}–${d}–${l}`),
+    cols.append(part("Results", el("dl", "", el("dt", "", "Won–drew–lost"), el("dd", "num", `${w}–${d}–${l}`),
       el("dt", "", "Winning games that got away"), el("dd", "num", winning.length ? `${slipped} of ${winning.length}` : "None"))));
 
     if (ms.length) {
@@ -217,25 +228,25 @@ export function mountProgress(host, { onPractice, onSee, onFocus }) {
         const moves = games.reduce((s, g) => s + (g.phases[p] || 0), 0), c = ms.filter(m => m.phase === p).length;
         return moves ? [p, 100 * c / moves, `${(100 * c / moves).toFixed(1)} (${c} in ${n(moves, "move")})`] : [p, 0, "No moves yet"];
       });
-      cols.append(card("", "When it goes wrong", el("p", "sub", "Mistakes per 100 of your moves"), bars(phases)));
+      cols.append(part("When it goes wrong", el("p", "sub", "Mistakes per 100 of your moves"), bars(phases)));
     }
 
     // Clock
     const clocked = games.filter(g => g.moves.some(m => m.clock !== null)), cm = clocked.flatMap(g => g.mistakes);
     if (cm.length) {
       const low = cm.filter(m => m.lowTime).length, fast = cm.filter(m => m.rushed).length, flagged = games.filter(g => g.result === "loss" && g.how === "timeout").length;
-      cols.append(card("", "Clock habits", el("p", "sub", `From ${n(cm.length, "mistake")} in games with a clock`),
+      cols.append(part("Clock habits", el("p", "sub", `From ${n(cm.length, "mistake")} in games with a clock`),
         el("dl", "", el("dt", "", "Made with under 10% of your time left"), el("dd", "num", String(low)), el("dt", "", "Played almost instantly"), el("dd", "num", String(fast)), el("dt", "", "Games lost on time"), el("dd", "num", String(flagged)))));
     }
 
     // Openings
-    const op = card("", "Openings", el("p", "sub", "Won–drew–lost"));
+    const op = part("Openings", el("p", "sub", "Won–drew–lost"));
     for (const [c, name] of [["w", "As White"], ["b", "As Black"]]) {
       const by = Map.groupBy ? Map.groupBy(games.filter(g => g.color === c), g => g.opening) : games.filter(g => g.color === c).reduce((m, g) => m.set(g.opening, [...(m.get(g.opening) || []), g]), new Map());
       if (!by.size) continue;
       const dl = el("dl");
       for (const [o, gs] of [...by].sort((a, b) => b[1].length - a[1].length).slice(0, 5)) dl.append(el("dt", "", o), el("dd", "num", record(gs).join("–")));
-      op.append(el("h3", "", name), dl);
+      op.append(el("h4", "", name), dl);
     }
     cols.append(op);
 
@@ -243,9 +254,11 @@ export function mountProgress(host, { onPractice, onSee, onFocus }) {
     if (N >= 20) {
       const now = games.slice(0, 10), then = games.slice(10), per = gs => gs.reduce((s, g) => s + g.mistakes.length, 0) / gs.length, acc = gs => Math.round(avg(gs.map(g => g.accuracy)));
       const row = (label, a, b) => [el("dt", "", label), el("dd", "num", `${a}, was ${b}`)];
-      cols.append(card("", "Lately", el("p", "sub", `Your last 10 games against the ${then.length} before them`),
+      cols.append(part("Lately", el("p", "sub", `Your last 10 games against the ${then.length} before them`),
         el("dl", "", ...row("Mistakes per game", per(now).toFixed(1), per(then).toFixed(1)), ...row("Average accuracy", acc(now) + "%", acc(then) + "%"), ...row("Games won", Math.round(100 * record(now)[0] / 10) + "%", Math.round(100 * record(then)[0] / then.length) + "%"))));
     }
+    const inside = [...cols.querySelectorAll("h3")].map((h, i) => i ? h.textContent.toLowerCase() : h.textContent).join(", ");
+    list.append(tuck(open, "detail", "More detail", inside, cols));
     return out;
   }
   return {
@@ -253,10 +266,10 @@ export function mountProgress(host, { onPractice, onSee, onFocus }) {
       const s = total + "|" + focus?.key + focus?.since + "|" + reviews.map(r => r.url).join();
       if (s === sig) return;
       sig = s;
-      const focused = root.contains(document.activeElement) && document.activeElement.id;
+      const focused = root.contains(document.activeElement) && document.activeElement.dataset.k;
       hi.disconnect(); root.replaceChildren(...draw(reviews, total, focus));
       const bud = !waved && root.querySelector(".bud"); if (bud) hi.observe(bud);
-      if (focused) document.getElementById(focused)?.focus();
+      if (focused) [...root.querySelectorAll("[data-k]")].find(e => e.dataset.k === focused)?.focus({ preventScroll: true });
     },
   };
 }

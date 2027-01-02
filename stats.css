@@ -14,14 +14,31 @@
 .gl .acc{text-align:end;white-space:nowrap}.gl .acc b{font-weight:600}
 .gl .open{font-weight:550;white-space:nowrap}
 .more{display:flex;width:100%;margin-top:20px}
-.pg{display:grid;gap:16px}
-.pg .cols{columns:2;column-gap:16px;margin:12px 0 -16px}.pg .cols>*{break-inside:avoid;margin-bottom:16px}
-.pg summary{cursor:pointer;min-height:44px;display:list-item;padding:10px 4px;font-weight:550}
-.pg summary:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:8px}
-.pg .focus{display:grid;gap:10px;justify-items:start}.pg .focus h1{font-size:clamp(26px,5vw,32px)}
+/* A row that folds open (tuck in stats.js), on Home and on Progress. */
+.tuck>summary{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:60px;padding:10px 0;cursor:pointer;list-style:none}.tuck>summary::-webkit-details-marker{display:none}
+.tuck>summary h3{font-size:17px;line-height:1.35;font-weight:600}.tuck>summary::after{content:"›";color:var(--ink2);font-size:20px;line-height:1;padding-inline:4px;transition:rotate .15s}.tuck[open]>summary::after{rotate:90deg}
+.tuck-in{display:grid;gap:14px;padding:4px 0 24px}.tuck-in h4{margin:0;font-size:16px;font-weight:600}
+:is(.tuck,.habits details)>summary:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:8px}
+/* Progress. The focus is the only box of its own. */
+.pg{display:grid;gap:32px}
+.pg .focus{display:grid;gap:18px}.pg .focus h1{font-size:clamp(26px,5vw,32px);margin-top:2px}.pg .focus .ask{font-size:20px;margin-top:6px}
+.pg .focus .tuck{border-top:1px solid var(--line);margin-bottom:-14px}.pg .focus .tuck-in{padding-bottom:18px}
 .pg .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .pg .tiles b{display:block;font-size:26px;line-height:1.2;letter-spacing:-.01em;white-space:nowrap}
 .pg .tiles strong{font-size:15px;font-weight:550;display:block;line-height:1.3}
+.say>.facts{margin-top:16px}.facts>h3{font-size:14px;color:var(--warn)}.facts.up>h3{color:var(--best)}
+.facts .tuck>summary{min-height:44px;padding:8px 0}.facts .tuck>summary h3{font-size:16px}.facts .tuck-in{padding:0 0 12px}
+.tucks .tuck+.tuck{border-top:1px solid var(--line)}
+.said{list-style:none;margin:0;padding:0;display:grid;gap:16px}.said li{display:grid}.said strong{font-size:14px;color:var(--warn)}.said .up strong{color:var(--best)}
+.dots{display:flex;gap:5px;margin-bottom:6px}.dots i{flex:0 1 22px;height:22px;border-radius:5px;border:2px solid var(--line)}
+.dots .hit{background:var(--warn);border-color:var(--warn)}.dots .new{position:relative;margin-bottom:5px}.dots .new::after{content:"";position:absolute;inset:auto -2px -8px;height:3px;border-radius:2px;background:var(--focus)}
+.egs{display:grid;margin-top:4px}.egs button{width:100%;justify-content:flex-start;text-align:start;gap:12px;border:0;border-radius:0;background:none;padding:8px 0;font-weight:400}
+.egs button>span:first-child{flex:1;display:grid;overflow-wrap:anywhere}.egs strong{font-weight:600}.egs button:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.habits summary{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 10px;align-items:center;min-height:52px;padding:8px 0;cursor:pointer;list-style:none;font-weight:550}.habits summary::-webkit-details-marker{display:none}
+.habits summary::after{content:"›";grid-area:1/3;color:var(--ink2);padding-inline:4px;transition:rotate .15s}.habits [open]>summary::after{rotate:90deg}
+.habits summary i{grid-column:1/-1;height:6px}.habits summary i::before{content:"";display:block;height:100%;width:var(--w);min-width:2px;background:var(--focus);border-radius:0 3px 3px 0}
+.habits .stack{padding:8px 0 24px}
+.pg .cols{columns:2;column-gap:48px;margin-bottom:-28px}.part{break-inside:avoid;padding-bottom:28px}.part h4{margin-top:14px}
 .pg .bars{display:grid;gap:12px;margin:12px 0 0}
 .pg .bars>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}
 .pg .bars i{grid-column:1/-1;display:block;height:10px;border-inline-start:1px solid var(--line)}
@@ -29,16 +46,5 @@
 .pg .bars>div:hover i::before{filter:brightness(1.15)}
 .pg dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 16px;margin:10px 0 0}
 .pg dt{overflow-wrap:anywhere}.pg dd{margin:0;text-align:end;white-space:nowrap}
-.pg h3{margin-top:14px}
-@media(max-width:560px){.gl li button{gap:4px 10px;padding:10px 12px}.gl .open span,.gl .acc .sub{display:none}.pg .tiles b{font-size:21px}.pg .tiles strong{font-size:14px}.pg .tiles{padding:16px 12px}}
+@media(max-width:560px){.gl li button{gap:4px 10px;padding:10px 12px}.gl .open span,.gl .acc .sub{display:none}.pg .tiles b{font-size:22px}.pg .tiles strong{font-size:14px}}
 @media(max-width:760px){.pg .cols{columns:1}}
-.dots{display:flex;gap:5px;margin-bottom:6px}.dots i{flex:0 1 22px;height:22px;border-radius:5px;border:2px solid var(--line)}
-.dots .hit{background:var(--warn);border-color:var(--warn)}.dots .new{position:relative;margin-bottom:5px}.dots .new::after{content:"";position:absolute;inset:auto -2px -8px;height:3px;border-radius:2px;background:var(--focus)}
-.egs{display:grid;margin-top:6px}.egs button{width:100%;justify-content:flex-start;text-align:start;gap:12px;border:0;border-top:1px solid var(--line);border-radius:0;background:none;padding:10px 2px;font-weight:400}
-.egs button:first-child{border-top:0}.egs button>span:first-child{flex:1;display:grid;overflow-wrap:anywhere}.egs strong{font-weight:600}
-.said{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:12px}.said li{display:grid}.said strong{font-size:14px;color:var(--warn)}.said .up strong{color:var(--best)}
-.pg .habits details{border-top:1px solid var(--line)}.pg .habits h2{margin-bottom:8px}
-.pg .habits summary{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:10px 0;list-style:none}.pg .habits summary::-webkit-details-marker{display:none}
-.pg .habits summary i{grid-column:1/-1;height:8px}.pg .habits summary i::before{content:"";display:block;height:100%;width:var(--w);min-width:2px;background:var(--focus);border-radius:0 4px 4px 0}
-.pg .habits .stack{padding:4px 0 16px}
-.facts{display:grid;gap:10px}.say>.facts{margin-top:14px}.facts h3{font-size:14px;color:var(--warn)}.facts.up h3{color:var(--best)}.facts strong{font-weight:650}
